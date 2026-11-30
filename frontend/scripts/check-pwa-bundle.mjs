@@ -93,6 +93,7 @@ export function checkPwaBundle(root) {
     if (!file.endsWith('.js')) continue
     const source = readFileSync(join(assets, file), 'utf8')
     if (/@capacitor(?:\/|-)|CapacitorHttp|capacitor:\/\/localhost/i.test(source)) problems.push(`${file}: native dependency reference found`)
+    if (/\(\?<[=!]/.test(source)) problems.push(`${file}: Safari <16.4 incompatible regex lookbehind found`)
   }
   checkWorkoutGuide(root, problems)
   return problems

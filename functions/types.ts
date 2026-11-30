@@ -205,6 +205,7 @@ export interface SyncEnv {
   AUDIT_DAYS?: string;
   AUDIT_IP?: string;
   ALLOW_GUEST?: string;
+  ADMIN_DATA_VIEW?: string;
 }
 
 export interface SyncContext {
