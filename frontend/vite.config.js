@@ -90,5 +90,5 @@ export default defineConfig(() => ({
       '/api': { target: backend, changeOrigin: true, headers: { Origin: apiOrigin } }
     }
   },
-  build: { chunkSizeWarningLimit: 1500 }
+  build: { target: ['es2020', 'safari15'], chunkSizeWarningLimit: 1500 }
 }))
