@@ -609,7 +609,7 @@ const cap = s => String(s || '').replace(/(^|\s)(\p{L})/gu, (m, sp, ch) => sp + 
 export const exTitle = id => cap(exName(id))
 
 /** Human label for a change, used on the review screen and in the log. */
-export function changeTitle(c, S) {
+export function changeTitle(c, _S) {
   const ex = c.target?.exId ? exTitle(c.target.exId) : null
   switch (c.type) {
     case 'add-exercise': return t('Add {0}', exTitle(c.after?.id))

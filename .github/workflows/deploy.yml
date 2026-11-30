@@ -50,8 +50,10 @@ jobs:
           npm --prefix frontend test -- --reporter=dot
           npm run build
 
-      - name: Build Pages Functions
-        run: npm run build:functions
+      - name: Build Pages Functions and Jobs Worker
+        run: |
+          npm run build:functions
+          npm run build:jobs
 
       - name: Check diff formatting
         run: git diff --check
