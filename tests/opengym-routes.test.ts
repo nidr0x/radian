@@ -48,7 +48,6 @@ const authenticated = { env: { DB: database }, user: { id: 'account-a', displayN
 const context = (request: Request): SyncContext => ({ request, env: { DB: database } });
 const jsonRequest = (url: string, method: string, body?: unknown): Request => {
   const headers = new Headers(body === undefined ? {} : { 'Content-Type': 'application/json' });
-  if (new URL(url).pathname === '/api/data') headers.set('Accept', 'application/vnd.opengym+json');
   return new Request(url, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 };
 
@@ -109,16 +108,15 @@ describe('contrato Pages de openGym', () => {
     expect(mocks.readGymRevision).toHaveBeenCalledWith(database, 'account-a');
   });
 
-  it('conserva el contrato de datos de Radian sin el selector de OpenGym', async () => {
+  it('sirve el estado normalizado de Radian por defecto sin cabecera Accept personalizada', async () => {
     mocks.getAuthenticatedContext.mockResolvedValue(authenticated);
-    const statement = { bind: vi.fn().mockReturnThis(), first: vi.fn().mockResolvedValue(null) };
-    database.prepare.mockReturnValue(statement);
+    mocks.readGymState.mockResolvedValue({ state: null, rev: 0, wid: null });
 
     const response = await getData(context(new Request('https://radian.example/api/data')));
 
-    expect(await response.json()).toEqual({ data: null, updatedAt: null });
-    expect(database.prepare).toHaveBeenCalledWith(expect.stringContaining('FROM user_data'));
-    expect(mocks.readGymState).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ state: null, rev: 0 });
+    expect(mocks.readGymState).toHaveBeenCalledWith(database, 'account-a');
+    expect(database.prepare).not.toHaveBeenCalled();
   });
 
   it('declara la salud de Radian solo cuando existe el esquema D1', async () => {

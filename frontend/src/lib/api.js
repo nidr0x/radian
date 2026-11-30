@@ -59,10 +59,7 @@ export async function api(path, opts) {
   // there and the change was marked as synced while the server never saw it. status 0, not
   // undefined: this is not "offline", and the store must not show it as such.
   if (MOBILE && !remoteBase) throw failure(t('This phone is not connected to a server.'), 'not-paired', 0)
-  const contractHeaders = path === '/api/data' || path === '/api/data/rev'
-    ? { Accept: 'application/vnd.radian+json' }
-    : {}
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, contractHeaders, init.headers, remoteHeaders())
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, init.headers, remoteHeaders())
   // A paired phone has an absolute base of its own; everyone else is relative to where the app
   // is served, so a subpath deployment reaches its own API instead of the proxy's root.
   const url = remoteBase ? remoteBase + path : appBase().replace(/\/$/, '') + path
