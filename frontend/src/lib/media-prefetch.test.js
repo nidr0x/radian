@@ -3,7 +3,6 @@ import { EXIDX } from './exercises.js'
 import WORKOUT_GUIDE_MAP from './workout-guide-map.json' with { type: 'json' }
 import {
   installedApp,
-  planMediaUrls,
   prefetchAllowed,
   prefetchMedia,
   startMediaPrefetch,
