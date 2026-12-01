@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hideBoot } from './lib/boot.js'
 import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
 import { useStore } from './store/useStore.js'
@@ -10,22 +10,16 @@ import { setLang, useLang, baseLang } from './lib/i18n.js'
 import { effectiveLang } from './lib/default-lang.js'
 import { setPlayOnSilent, setVibrate, setAlarmBuzzer, setNativeBuzzer } from './lib/sound.js'
 import { buzzAsAlarm } from './lib/rest-alert.js'
-import { setNav, notePath, keyBefore, navToWorkout } from './lib/nav.js'
-import { workoutVolume } from './lib/history.js'
+import { setNav, notePath, keyBefore } from './lib/nav.js'
 import { setSystemBarsLight } from './lib/system-bars.js'
 import { initBackButton } from './lib/back.js'
 import { installEdgeSwipeBack, BACK_PREVIEW_EVENT } from './lib/edge-swipe-back.js'
-import { startWatchSync, bindWatchAppActions, patchSetIn } from './lib/watch-sync.js'
-import { stampWorkout } from './lib/sync-merge.js'
-import { logWeighIn } from './lib/bodyweight.js'
-import { startWidgetSync } from './lib/widgets.js'
-import { startLiveActivitySync } from './lib/live-activity.js'
 import { useWakeLock } from './lib/wakelock.js'
 import { installViewportGuard } from './lib/viewport-guard.js'
 import { installChipDrag } from './lib/hchips.js'
 import { syncPushSubscription } from './lib/push.js'
 import { MOBILE, nativePlatform } from './lib/mobile.js'
-import { exitWorkoutEdit, startFlow, beginWorkout } from './sheets.jsx'
+import { exitWorkoutEdit, startFlow } from './sheets.jsx'
 import Icon from './components/Icon.jsx'
 import TabBar from './components/TabBar.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
@@ -37,25 +31,32 @@ import TimerFlash from './components/TimerFlash.jsx'
 import { openDeviceLinkRedeem } from './components/Passkeys.jsx'
 import { useAnimPacksBoot } from './components/Animations.jsx'
 import Login from './views/Login.jsx'
-import MobileOnboarding from './views/MobileOnboarding.jsx'
-import PermissionSteps from './views/PermissionSteps.jsx'
 import Home from './views/Home.jsx'
-import CheckIn from './views/CheckIn.jsx'
 import Plan from './views/Plan.jsx'
-import RoutineEdit from './views/RoutineEdit.jsx'
-import Workout from './views/Workout.jsx'
-import Stats from './views/Stats.jsx'
-import History from './views/History.jsx'
-import Library from './views/Library.jsx'
-import Muscles from './views/Muscles.jsx'
-import StructuralBalance from './views/StructuralBalance.jsx'
-import ProgressPhotos from './views/ProgressPhotos.jsx'
-import { SettingsRoute } from './views/Settings.jsx'
-import Admin from './views/Admin.jsx'
-import CoachChat from './views/CoachChat.jsx'
-import Measurements from './views/Measurements.jsx'
-import CoachIntake from './views/CoachIntake.jsx'
-import CoachSetup from './views/CoachSetup.jsx'
+
+const MobileOnboarding = lazy(() => import('./views/MobileOnboarding.jsx'))
+const PermissionSteps = lazy(() => import('./views/PermissionSteps.jsx'))
+const CheckIn = lazy(() => import('./views/CheckIn.jsx'))
+const RoutineEdit = lazy(() => import('./views/RoutineEdit.jsx'))
+const Workout = lazy(() => import('./views/Workout.jsx'))
+const Stats = lazy(() => import('./views/Stats.jsx'))
+const History = lazy(() => import('./views/History.jsx'))
+const Library = lazy(() => import('./views/Library.jsx'))
+const Muscles = lazy(() => import('./views/Muscles.jsx'))
+const StructuralBalance = lazy(() => import('./views/StructuralBalance.jsx'))
+const ProgressPhotos = lazy(() => import('./views/ProgressPhotos.jsx'))
+const Measurements = lazy(() => import('./views/Measurements.jsx'))
+const SettingsRoute = lazy(() => import('./views/Settings.jsx').then(m => ({ default: m.SettingsRoute })))
+const Admin = lazy(() => import('./views/Admin.jsx'))
+const CoachChat = lazy(() => import('./views/CoachChat.jsx'))
+const CoachIntake = lazy(() => import('./views/CoachIntake.jsx'))
+const CoachSetup = lazy(() => import('./views/CoachSetup.jsx'))
+
+const RouteFallback = () => (
+  <div style={{ paddingTop: '38vh', display: 'flex', justifyContent: 'center', fontSize: 28, color: 'var(--label-3)' }} aria-busy="true">
+    <Icon name="dumbbell" />
+  </div>
+)
 
 // last known scrollY per route, so back-navigation can put the page where it was
 const scrollPositions = new Map()
@@ -319,7 +320,7 @@ function Page({ loc, render, under = false, scrollY = 0 }) {
     data-path={loc.pathname} data-promoted={promoted ? '' : undefined}
     aria-hidden={under || undefined} inert={under || undefined}>
     <div className="page-in" style={under && scrollY ? { transform: `translateY(${-scrollY}px)` } : undefined}>
-      <ErrorBoundary>{render(loc)}</ErrorBoundary>
+      <ErrorBoundary><Suspense fallback={<RouteFallback />}>{render(loc)}</Suspense></ErrorBoundary>
     </div>
   </div>
 }
@@ -339,24 +340,34 @@ export default function App() {
   // (lib/watch-sync.js). Nothing at all on the web, on Android, or without a paired watch.
   useEffect(() => {
     if (!MOBILE) return
-    let stop = null, gone = false
-    startWatchSync({ useStore, useUI }).then(fn => { if (gone) fn(); else stop = fn })
-    // A session started on the watch starts here as the phone's Start does, with the watch's id
-    // and start time, and no weigh-in question (the lifter is at the watch, not here).
-    const unbind = bindWatchAppActions({
-      start: (ids, { bw = null, ...opts } = {}) => beginWorkout(ids, bw, { ...opts, source: 'watch' }),
-      // The watch's weigh-in: logged as the phone's check-in logs one (today's replaces today's).
-      weighIn: ({ w, at }) => useStore.getState().update(s => { logWeighIn(s, w, at) }),
-      // The watch removed its copies of deleted workouts from Apple Health: the phone's removal
-      // runs again, finds them gone and stops retrying them.
-      healthDeleted: () => { import('./lib/health-sync.js').then(m => m.syncHealth(useStore.getState().S)).catch(() => {}) },
-      patchSet: (where, fields, opts = {}) => useStore.getState().update(s => {
-        patchSetIn(s, where, fields, stampWorkout, { ...opts, recount: w => { w.vol = workoutVolume(w) } })
-      }),
-      // Ticks from the watch are the workout screen's to apply: it opens, and drains the queue.
-      openWorkout: () => { if (!String(window.location.hash || '').startsWith('#/workout')) navToWorkout() },
-    })
-    return () => { gone = true; stop?.(); unbind() }
+    let stop = null, unbind = null, gone = false
+    Promise.all([
+      import('./lib/watch-sync.js'),
+      import('./lib/nav.js'),
+      import('./lib/history.js'),
+      import('./lib/sync-merge.js'),
+      import('./lib/bodyweight.js'),
+      import('./sheets.jsx'),
+    ]).then(([watchSync, navMod, historyMod, mergeMod, bwMod, sheetsMod]) => {
+      if (gone) return
+      watchSync.startWatchSync({ useStore, useUI }).then(fn => { if (gone) fn(); else stop = fn })
+      // A session started on the watch starts here as the phone's Start does, with the watch's id
+      // and start time, and no weigh-in question (the lifter is at the watch, not here).
+      unbind = watchSync.bindWatchAppActions({
+        start: (ids, { bw = null, ...opts } = {}) => sheetsMod.beginWorkout(ids, bw, { ...opts, source: 'watch' }),
+        // The watch's weigh-in: logged as the phone's check-in logs one (today's replaces today's).
+        weighIn: ({ w, at }) => useStore.getState().update(s => { bwMod.logWeighIn(s, w, at) }),
+        // The watch removed its copies of deleted workouts from Apple Health: the phone's removal
+        // runs again, finds them gone and stops retrying them.
+        healthDeleted: () => { import('./lib/health-sync.js').then(m => m.syncHealth(useStore.getState().S)).catch(() => {}) },
+        patchSet: (where, fields, opts = {}) => useStore.getState().update(s => {
+          watchSync.patchSetIn(s, where, fields, mergeMod.stampWorkout, { ...opts, recount: w => { w.vol = historyMod.workoutVolume(w) } })
+        }),
+        // Ticks from the watch are the workout screen's to apply: it opens, and drains the queue.
+        openWorkout: () => { if (!String(window.location.hash || '').startsWith('#/workout')) navMod.navToWorkout() },
+      })
+    }).catch(() => {})
+    return () => { gone = true; stop?.(); unbind?.() }
   }, [])
   // iPhone app: the Home Screen widgets and the workout's Live Activity (lib/widgets.js,
   // lib/live-activity.js). Nothing at all on the web or on Android.
@@ -364,8 +375,8 @@ export default function App() {
     if (!MOBILE) return
     const stops = [], gone = { v: false }
     const keep = fn => { if (gone.v) fn(); else stops.push(fn) }
-    startWidgetSync({ useStore }).then(keep).catch(() => {})
-    startLiveActivitySync({ useStore, useUI }).then(keep).catch(() => {})
+    import('./lib/widgets.js').then(m => m.startWidgetSync({ useStore })).then(keep).catch(() => {})
+    import('./lib/live-activity.js').then(m => m.startLiveActivitySync({ useStore, useUI })).then(keep).catch(() => {})
     return () => { gone.v = true; stops.forEach(fn => fn()) }
   }, [])
   return <HashRouter><Shell /></HashRouter>
