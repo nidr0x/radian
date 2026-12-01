@@ -90,5 +90,26 @@ export default defineConfig(() => ({
       '/api': { target: backend, changeOrigin: true, headers: { Origin: apiOrigin } }
     }
   },
-  build: { target: ['es2020', 'safari15'], chunkSizeWarningLimit: 1500 }
+  build: {
+    target: ['es2020', 'safari15'],
+    chunkSizeWarningLimit: 1500,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|zustand|scheduler)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'exercises-data',
+              test: /[\\/]src[\\/]lib[\\/]exercises-data\.js$/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  }
 }))
