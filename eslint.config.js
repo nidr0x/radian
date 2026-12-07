@@ -144,6 +144,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ['frontend/src/**/*.test-util.{js,jsx}'],
+    languageOptions: {
+      globals: { ...globals.node, ...vitestGlobals },
+    },
+  },
+  {
     files: ['tests/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },

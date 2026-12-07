@@ -243,35 +243,39 @@ function Shell() {
     </div>
   )
 
-  const view = l => (!authed ? <Login /> : needsMobileOnboarding ? <MobileOnboarding /> : permSteps ? <PermissionSteps /> : (
-    <Routes location={l}>
-      <Route path="/home" element={<Home />} />
-      {/* Gym check-in — switched off in Settings, the route falls through to the
-          catch-all redirect below. */}
-      {S.checkIn !== false && <Route path="/checkin" element={<CheckIn />} />}
-      <Route path="/plan" element={<Plan />} />
-      <Route path="/plan/r/:id" element={<RoutineEdit />} />
-      <Route path="/workout" element={<Workout />} />
-      <Route path="/stats" element={<Stats />} />
-      <Route path="/history" element={<History />} />
-      <Route path="/library" element={<Library />} />
-      <Route path="/muscles" element={<Muscles />} />
-      <Route path="/structural-balance" element={<StructuralBalance />} />
-      <Route path="/progress-photos" element={<ProgressPhotos />} />
-      <Route path="/measurements" element={<Measurements />} />
-      <Route path="/settings" element={<SettingsRoute />} />
-      <Route path="/settings/:page" element={<SettingsRoute />} />
-      {/* The Coach screens gate themselves on the instance config; the routes exist
-          unconditionally so a deep link from a notification lands somewhere sane
-          rather than on the catch-all. */}
-      <Route path="/coach" element={<CoachChat />} />
-      <Route path="/coach/intake" element={<CoachIntake />} />
-      <Route path="/coach/proposal" element={<Navigate to="/coach" replace />} />
-      <Route path="/coach/setup" element={<CoachSetup />} />
-      <Route path="/admin" element={user?.admin ? <Admin /> : <Navigate to="/home" replace />} />
-      <Route path="*" element={<Navigate to="/home" replace />} />
-    </Routes>
-  ))
+  const view = l => (
+    <Suspense fallback={<RouteFallback />}>
+      {!authed ? <Login /> : needsMobileOnboarding ? <MobileOnboarding /> : permSteps ? <PermissionSteps /> : (
+        <Routes location={l}>
+          <Route path="/home" element={<Home />} />
+          {/* Gym check-in — switched off in Settings, the route falls through to the
+              catch-all redirect below. */}
+          {S.checkIn !== false && <Route path="/checkin" element={<CheckIn />} />}
+          <Route path="/plan" element={<Plan />} />
+          <Route path="/plan/r/:id" element={<RoutineEdit />} />
+          <Route path="/workout" element={<Workout />} />
+          <Route path="/stats" element={<Stats />} />
+          <Route path="/history" element={<History />} />
+          <Route path="/library" element={<Library />} />
+          <Route path="/muscles" element={<Muscles />} />
+          <Route path="/structural-balance" element={<StructuralBalance />} />
+          <Route path="/progress-photos" element={<ProgressPhotos />} />
+          <Route path="/measurements" element={<Measurements />} />
+          <Route path="/settings" element={<SettingsRoute />} />
+          <Route path="/settings/:page" element={<SettingsRoute />} />
+          {/* The Coach screens gate themselves on the instance config; the routes exist
+              unconditionally so a deep link from a notification lands somewhere sane
+              rather than on the catch-all. */}
+          <Route path="/coach" element={<CoachChat />} />
+          <Route path="/coach/intake" element={<CoachIntake />} />
+          <Route path="/coach/proposal" element={<Navigate to="/coach" replace />} />
+          <Route path="/coach/setup" element={<CoachSetup />} />
+          <Route path="/admin" element={user?.admin ? <Admin /> : <Navigate to="/home" replace />} />
+          <Route path="*" element={<Navigate to="/home" replace />} />
+        </Routes>
+      )}
+    </Suspense>
+  )
   const showPreview = !!preview && preview !== loc.pathname && authed && !needsMobileOnboarding && !permSteps
 
   return (

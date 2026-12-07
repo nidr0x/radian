@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import radianJobs from '../workers/radian-jobs';
 import { dispatchDueJobs, processJobMessage } from '../functions/lib/radian-api/jobs-worker';
 import type { JobWorkerEnvironment, QueueMessageLike } from '../functions/lib/radian-api/jobs-worker';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../functions/types';
@@ -194,5 +195,44 @@ describe('consumidor durable openGym', () => {
 
     expect(count).toBe(1);
     expect(queue.send).toHaveBeenCalledWith({ jobId: 'job_12345678901234567890' });
+  });
+
+  it('aisla errores de tareas programadas individuales sin tumbar las demás', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db: D1DatabaseLike = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => null,
+          all: async () => {
+            if (sql.includes('gym_durable_jobs')) throw new Error('due jobs query failed');
+            return { results: [] };
+          },
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        }),
+      }),
+      batch: async (statements) => statements.map(() => ({ success: true, meta: { changes: 0 } })),
+    };
+    const pending: Promise<unknown>[] = [];
+    try {
+      radianJobs.scheduled(
+        { cron: '*/5 * * * *' },
+        {
+          DB: db,
+          PUSH_QUEUE: { send: vi.fn().mockResolvedValue(undefined) },
+          MEDIA_BUCKET: { delete: vi.fn().mockResolvedValue(undefined) },
+          PAIR_OBJECTS: { delete: vi.fn().mockResolvedValue(undefined) },
+        } as unknown as Parameters<typeof radianJobs.scheduled>[1],
+        { waitUntil: (promise) => { pending.push(promise); } },
+      );
+
+      expect(pending).toHaveLength(4);
+      await expect(Promise.all(pending)).resolves.toHaveLength(4);
+      expect(errorSpy).toHaveBeenCalledWith('Scheduled task failed', {
+        task: 'dispatchDueJobs',
+        error: 'due jobs query failed',
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

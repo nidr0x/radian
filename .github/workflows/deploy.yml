@@ -55,5 +55,8 @@ jobs:
           npm run build:functions
           npm run build:jobs
 
+      - name: Build Jobs Worker
+        run: npm run build:jobs
+
       - name: Check diff formatting
         run: git diff --check
