@@ -43,6 +43,6 @@
     ]
   },
   "vulnerabilityAlerts": {
-    "enabled": false
+    "enabled": true
   }
 }

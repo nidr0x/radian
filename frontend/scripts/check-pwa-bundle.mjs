@@ -95,6 +95,29 @@ export function checkPwaBundle(root) {
     if (/@capacitor(?:\/|-)|CapacitorHttp|capacitor:\/\/localhost/i.test(source)) problems.push(`${file}: native dependency reference found`)
     if (/\(\?<[=!]/.test(source)) problems.push(`${file}: Safari <16.4 incompatible regex lookbehind found`)
   }
+  const indexPath = join(root, 'index.html')
+  if (!existsSync(indexPath)) problems.push('index.html: missing from build output')
+  else {
+    const html = readFileSync(indexPath, 'utf8')
+    if (/user-scalable\s*=\s*no/i.test(html)) problems.push('index.html: viewport disables pinch-to-zoom (user-scalable=no)')
+  }
+  const swPath = join(root, 'sw.js')
+  if (!existsSync(swPath)) problems.push('sw.js: missing from build output')
+  else {
+    const sw = readFileSync(swPath, 'utf8')
+    if (sw.includes('__BUILD__') || sw.includes('__LAZY__')) problems.push('sw.js: unstamped __BUILD__ or __LAZY__ placeholder')
+    const lazyMatch = sw.match(/const LAZY = ([^\n;]+)/)
+    if (!lazyMatch) problems.push('sw.js: missing LAZY asset list')
+    else {
+      try {
+        const raw = JSON.parse(lazyMatch[1].trim())
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!Array.isArray(parsed)) problems.push('sw.js: LAZY asset list is not an array')
+      } catch {
+        problems.push('sw.js: LAZY asset list is not valid JSON')
+      }
+    }
+  }
   checkWorkoutGuide(root, problems)
   return problems
 }
