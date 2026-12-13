@@ -1,9 +1,15 @@
 import type { D1DatabaseLike } from '../../types';
 
 export interface MediaCleanupBucket { delete(key: string): Promise<void> }
-interface CleanupRow { objectKey: string }
+interface CleanupRow { objectKey: string; attempts: number }
 // A terminated scheduled worker must not leave a media reference blocked forever.
-const CLAIM_LEASE_MS = 5 * 60 * 1000
+const CLAIM_LEASE_MS = 5 * 60 * 1000;
+const MAX_CLEANUP_ATTEMPTS = 10;
+
+const retryNotBefore = (nowMs: number, nextAttempts: number): string => {
+  const delayMinutes = Math.min(24 * 60, 5 * (2 ** Math.min(Math.max(nextAttempts - 1, 0), 8)));
+  return new Date(nowMs + delayMinutes * 60_000).toISOString();
+};
 
 export const drainMediaCleanup = async (
   database: D1DatabaseLike,
@@ -14,20 +20,20 @@ export const drainMediaCleanup = async (
   const now = new Date().toISOString();
   const staleClaimBefore = new Date(Date.now() - CLAIM_LEASE_MS).toISOString();
   const rows = await database.prepare(
-    `SELECT object_key AS objectKey FROM gym_media_cleanup_objects
-      WHERE not_before <= ? AND (deleting_at IS NULL OR deleting_at <= ?)
+    `SELECT object_key AS objectKey, attempts FROM gym_media_cleanup_objects
+      WHERE attempts < ? AND not_before <= ? AND (deleting_at IS NULL OR deleting_at <= ?)
       ORDER BY not_before, queued_at, object_key LIMIT ?`,
-  ).bind(now, staleClaimBefore, limit).all<CleanupRow>();
+  ).bind(MAX_CLEANUP_ATTEMPTS, now, staleClaimBefore, limit).all<CleanupRow>();
   let deleted = 0;
   let failed = 0;
   for (const row of rows.results) {
     const claimedAt = new Date().toISOString();
     const claim = await database.prepare(
       `UPDATE gym_media_cleanup_objects SET deleting_at = ?
-        WHERE object_key = ? AND not_before <= ? AND (deleting_at IS NULL OR deleting_at <= ?)
+        WHERE object_key = ? AND attempts < ? AND not_before <= ? AND (deleting_at IS NULL OR deleting_at <= ?)
           AND NOT EXISTS (SELECT 1 FROM gym_media_objects m JOIN gym_media_references r
             ON r.account_id = m.account_id AND r.media_id = m.media_id WHERE m.object_key = gym_media_cleanup_objects.object_key)`,
-    ).bind(claimedAt, row.objectKey, claimedAt, staleClaimBefore).run();
+    ).bind(claimedAt, row.objectKey, MAX_CLEANUP_ATTEMPTS, claimedAt, staleClaimBefore).run();
     if (Number(claim.meta?.changes ?? 0) !== 1) {
       await database.prepare(
         `DELETE FROM gym_media_cleanup_objects WHERE object_key = ? AND (deleting_at IS NULL OR deleting_at <= ?)
@@ -57,9 +63,10 @@ export const drainMediaCleanup = async (
       ]);
       deleted++;
     } catch {
+      const nextNotBefore = retryNotBefore(Date.now(), row.attempts + 1);
       await database.prepare(
-        `UPDATE gym_media_cleanup_objects SET attempts = attempts + 1, last_error = 'delete_failed', deleting_at = NULL WHERE object_key = ? AND deleting_at = ?`,
-      ).bind(row.objectKey, claimedAt).run().catch(() => {});
+        `UPDATE gym_media_cleanup_objects SET attempts = attempts + 1, last_error = 'delete_failed', deleting_at = NULL, not_before = ? WHERE object_key = ? AND deleting_at = ?`,
+      ).bind(nextNotBefore, row.objectKey, claimedAt).run().catch(() => {});
       failed++;
     }
   }

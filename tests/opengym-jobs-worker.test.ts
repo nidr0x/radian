@@ -4,6 +4,7 @@ import { dispatchDueJobs, processJobMessage } from '../functions/lib/radian-api/
 import type { JobWorkerEnvironment, QueueMessageLike } from '../functions/lib/radian-api/jobs-worker';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../functions/types';
 import type { sendWebPush } from '../functions/lib/radian-api/webpush';
+import { openTestDatabase } from './support/opengym-d1';
 
 interface MemoryJob {
   jobId: string;
@@ -195,6 +196,34 @@ describe('consumidor durable openGym', () => {
 
     expect(count).toBe(1);
     expect(queue.send).toHaveBeenCalledWith({ jobId: 'job_12345678901234567890' });
+  });
+
+  it('rescata jobs encolados con reintentos previos y jobs running atascados, y falla los agotados', async () => {
+    const { database, d1 } = openTestDatabase();
+    try {
+      const now = new Date('2026-10-26T12:30:00.000Z');
+      database.prepare(
+        `INSERT INTO gym_durable_jobs (job_id, account_id, owner_type, owner_key, job_type, idempotency_key, status, payload_json, run_at, created_at, updated_at, attempt)
+         VALUES
+           ('job_retry_queued_001', 'account-a', 'account', 'account-a', 'push', 'key-1', 'queued', '{"kind":"test"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:05:00.000Z', 2),
+           ('job_stale_running_01', 'account-a', 'account', 'account-a', 'push', 'key-2', 'running', '{"kind":"test"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:10:00.000Z', 1),
+           ('job_exhausted_000001', 'account-a', 'account', 'account-a', 'coach', 'key-3', 'running', '{"kind":"review"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:10:00.000Z', 8)`,
+      ).run();
+      const queue = { send: vi.fn().mockResolvedValue(undefined) };
+
+      const count = await dispatchDueJobs(d1, queue, now);
+
+      expect(count).toBe(2);
+      expect(queue.send).toHaveBeenCalledTimes(2);
+      expect(queue.send).toHaveBeenNthCalledWith(1, { jobId: 'job_retry_queued_001' });
+      expect(queue.send).toHaveBeenNthCalledWith(2, { jobId: 'job_stale_running_01' });
+      const exhausted = database.prepare('SELECT status, result_json AS resultJson FROM gym_durable_jobs WHERE job_id = ?')
+        .get('job_exhausted_000001') as { status: string; resultJson: string };
+      expect(exhausted.status).toBe('failed');
+      expect(JSON.parse(exhausted.resultJson)).toMatchObject({ outcome: 'failed', errorClass: 'internal' });
+    } finally {
+      database.close();
+    }
   });
 
   it('aisla errores de tareas programadas individuales sin tumbar las demás', async () => {
