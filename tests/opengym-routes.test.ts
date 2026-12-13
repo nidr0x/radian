@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SyncContext } from '../functions/types';
+import { openTestDatabase } from './support/opengym-d1';
 
 const mocks = vi.hoisted(() => ({
   getAuthenticatedContext: vi.fn(),
@@ -181,6 +182,41 @@ describe('contrato Pages de openGym', () => {
     expect(firstPage.changes).toHaveLength(100);
     expect(firstPage.nextOffset).toBe(100);
     expect(await last.json()).toMatchObject({ rev: 4, wid: 'write-4', offset: 100, nextOffset: null, changes: [{ key: 'field-100' }] });
+  });
+
+  it('empaqueta múltiples revisiones consecutivas en una sola respuesta y respeta huecos o límites', async () => {
+    const { database: sqlite, d1 } = openTestDatabase();
+    try {
+      sqlite.prepare(
+        `INSERT INTO gym_sync_changes (account_id, revision, ordinal, operation_id, write_id, field_path, value_json, deleted, created_at) VALUES
+          ('account-a', 1, 0, 'op-1', 'w-1', 'theme', '{"kind":"field","key":"theme","value":"dark"}', 0, '2026-10-26T00:00:01.000Z'),
+          ('account-a', 2, 0, 'op-2', 'w-2', 'lang', '{"kind":"field","key":"lang","value":"es"}', 0, '2026-10-26T00:00:02.000Z'),
+          ('account-a', 3, 0, 'op-3', 'w-3', 'units', '{"kind":"field","key":"units","value":"kg"}', 0, '2026-10-26T00:00:03.000Z'),
+          ('account-a', 5, 0, 'op-5', 'w-5', 'note', '{"kind":"field","key":"note","value":"gap"}', 0, '2026-10-26T00:00:05.000Z')`,
+      ).run();
+      const d1Auth = { env: { DB: d1 }, user: { id: 'account-a', displayName: 'Ana', createdAt: '2026-10-26' } };
+      mocks.getAuthenticatedContext.mockResolvedValue(d1Auth);
+      mocks.enforceAuthRateLimit.mockResolvedValue(undefined);
+      mocks.readGymRevision.mockResolvedValue({ rev: 5, wid: 'w-5' });
+
+      const first = await getChanges({ request: new Request('https://radian.example/api/data/changes?v=2&after=0'), env: { DB: d1 } });
+      expect(await first.json()).toEqual({
+        version: 2,
+        rev: 3,
+        wid: 'w-3',
+        changes: [
+          { kind: 'field', key: 'theme', value: 'dark' },
+          { kind: 'field', key: 'lang', value: 'es' },
+          { kind: 'field', key: 'units', value: 'kg' },
+        ],
+        more: true,
+      });
+
+      const afterGap = await getChanges({ request: new Request('https://radian.example/api/data/changes?v=2&after=3&wid=w-3'), env: { DB: d1 } });
+      expect(await afterGap.json()).toEqual({ version: 2, snapshotRequired: true, rev: 5, wid: 'w-5' });
+    } finally {
+      sqlite.close();
+    }
   });
 
   it('rechaza JSON inválido, un estado no objeto y cuerpos sobredimensionados', async () => {
