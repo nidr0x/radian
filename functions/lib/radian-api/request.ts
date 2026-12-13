@@ -6,13 +6,22 @@ export type JsonReadResult =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; reason: 'too-large' | 'invalid-json' };
 
-export const readSmallText = async (request: Request, maxBytes = 16_384): Promise<TextReadResult> => {
+export interface ReadSmallTextOptions {
+  fatal?: boolean;
+  allowEmpty?: boolean;
+}
+
+export const readSmallText = async (
+  request: Request,
+  maxBytes = 16_384,
+  options: ReadSmallTextOptions = {},
+): Promise<TextReadResult> => {
   const declaredLength = Number(request.headers.get('Content-Length'));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) return { ok: false, reason: 'too-large' };
   const reader = request.body?.getReader();
-  if (!reader) return { ok: false, reason: 'invalid-body' };
+  if (!reader) return options.allowEmpty ? { ok: true, value: '' } : { ok: false, reason: 'invalid-body' };
 
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { fatal: Boolean(options.fatal) });
   let size = 0;
   let text = '';
   try {
