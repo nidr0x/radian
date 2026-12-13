@@ -9,6 +9,7 @@ import { onRequestPost as transferOwner } from '../functions/api/admin/owner';
 import { onRequestPost as deleteUser } from '../functions/api/admin/user/delete';
 import { onRequestGet as getAudit } from '../functions/api/admin/audit';
 import { onRequestPost as clearAudit } from '../functions/api/admin/audit/clear';
+import { onRequestGet as getAdminHealth } from '../functions/api/admin/health';
 import { onRequestPost as registerPassword } from '../functions/api/register/password';
 import { writeGymState } from '../functions/lib/db/radian/state';
 import { openTestDatabase } from './support/opengym-d1';
@@ -149,5 +150,53 @@ describe('rutas de administración openGym', () => {
     expect((auditedBody.workouts as unknown[]).length).toBe(1);
     expect(database.prepare("SELECT event AS ev, target_name AS tname FROM gym_admin_audit WHERE event = 'admin.user.data_view'").all())
       .toEqual([{ ev: 'admin.user.data_view', tname: 'Cora' }]);
+  });
+
+  it('expone salud operativa de bindings y colas solo para administradores', async () => {
+    const { database, d1 } = makeDatabase();
+    database.prepare('UPDATE users SET is_admin = 1, is_owner = 1 WHERE id = ?').run('account-a');
+    database.prepare('INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)').run('account-b', 'Bea', '2026-10-26T00:00:00.000Z');
+    const adminCookie = await cookieFor(d1, 'account-a');
+    const userCookie = await cookieFor(d1, 'account-b');
+
+    expect((await getAdminHealth(context(d1, '/api/admin/health', {}, undefined, 'GET'))).status).toBe(401);
+    expect((await getAdminHealth(context(d1, '/api/admin/health', {}, userCookie, 'GET'))).status).toBe(403);
+
+    const old = new Date(Date.now() - 20 * 60_000).toISOString();
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    database.prepare(
+      `INSERT INTO gym_durable_jobs (job_id, account_id, owner_type, owner_key, job_type, idempotency_key, status, payload_json, run_at, created_at, updated_at)
+       VALUES
+         ('job_queued_000000001', 'account-a', 'account', 'account-a', 'push', 'k1', 'queued', '{}', ?, ?, ?),
+         ('job_stale_0000000001', 'account-a', 'account', 'account-a', 'push', 'k2', 'running', '{}', ?, ?, ?),
+         ('job_failed_000000001', 'account-a', 'account', 'account-a', 'push', 'k3', 'failed', '{}', ?, ?, ?)`,
+    ).run(recent, recent, recent, old, old, old, recent, recent, recent);
+    database.prepare(
+      'INSERT INTO gym_media_cleanup_objects (object_key, queued_at, deleting_at) VALUES (?, ?, ?), (?, ?, ?)',
+    ).run('media/a', recent, null, 'media/b', old, old);
+
+    const response = await getAdminHealth(context(d1, '/api/admin/health', {}, adminCookie, 'GET', {
+      MEDIA_BUCKET: {},
+      PUSH_QUEUE: {},
+    } as Partial<SyncContext['env']>));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      service: 'radian',
+      bindings: {
+        database: true,
+        mediaBucket: true,
+        pairObjects: false,
+        pushQueue: true,
+        authRateLimiter: false,
+      },
+      backlog: {
+        queuedJobs: 1,
+        staleRunningJobs: 1,
+        failedJobsLast24h: 1,
+        pendingMediaCleanup: 2,
+        staleMediaCleanupClaims: 1,
+      },
+    });
   });
 });

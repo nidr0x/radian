@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -83,6 +84,22 @@ const readFileExists = path => {
   return existsSync(path)
 }
 
+const checkCspScriptHashes = (html, problems) => {
+  const middlewarePath = fileURLToPath(new URL('../../functions/_middleware.ts', import.meta.url))
+  if (!existsSync(middlewarePath)) {
+    problems.push('functions/_middleware.ts: missing for CSP script hash verification')
+    return
+  }
+  const middleware = readFileSync(middlewarePath, 'utf8')
+  const allowedHashes = new Set([...middleware.matchAll(/'(sha256-[A-Za-z0-9+/=]+)'/g)].map(m => m[1]))
+  for (const match of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const hash = 'sha256-' + createHash('sha256').update(match[1], 'utf8').digest('base64')
+    if (!allowedHashes.has(hash)) {
+      problems.push(`index.html: inline script hash '${hash}' is missing from functions/_middleware.ts CSP`)
+    }
+  }
+}
+
 export function checkPwaBundle(root) {
   const assets = join(root, 'assets')
   let files
@@ -100,6 +117,7 @@ export function checkPwaBundle(root) {
   else {
     const html = readFileSync(indexPath, 'utf8')
     if (/user-scalable\s*=\s*no/i.test(html)) problems.push('index.html: viewport disables pinch-to-zoom (user-scalable=no)')
+    checkCspScriptHashes(html, problems)
   }
   const swPath = join(root, 'sw.js')
   if (!existsSync(swPath)) problems.push('sw.js: missing from build output')
