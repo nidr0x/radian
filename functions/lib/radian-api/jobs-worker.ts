@@ -133,18 +133,34 @@ const finishCoachJob = async (database: D1DatabaseLike, job: JobRow, env: JobWor
 
 const retryDelay = (attempts: number): number => Math.min(300, Math.max(5, 5 * (2 ** Math.min(attempts, 6))));
 
-const pushMessage = (kind: string, language: string): Record<string, unknown> => {
-  const spanish = language.toLowerCase().startsWith('es');
-  if (kind === 'test') return {
-    title: 'Radian',
-    body: spanish ? 'Las notificaciones están listas.' : 'Push notifications are ready.',
-    tag: 'push-test',
-  };
-  return {
-    title: 'Radian',
-    body: spanish ? 'Se acabó el descanso, a la siguiente serie.' : 'Rest is over. Ready for the next set?',
-    tag: 'rest-timer',
-  };
+const PUSH_MESSAGES: Record<string, { test: string; restTimer: string }> = {
+  en: { test: 'Push notifications are ready.', restTimer: 'Rest is over. Ready for the next set?' },
+  es: { test: 'Las notificaciones están listas.', restTimer: 'Se acabó el descanso, a la siguiente serie.' },
+  fr: { test: 'Les notifications push sont prêtes.', restTimer: 'Repos terminé. Prêt pour la série suivante ?' },
+  de: { test: 'Push-Benachrichtigungen sind bereit.', restTimer: 'Pause vorbei. Bereit für den nächsten Satz?' },
+  it: { test: 'Le notifiche push sono pronte.', restTimer: 'Recupero terminato. Pronto per la prossima serie?' },
+  pt: { test: 'As notificações push estão prontas.', restTimer: 'Descanso terminado. Pronto para a próxima série?' },
+  'pt-br': { test: 'As notificações push estão prontas.', restTimer: 'Descanso encerrado. Pronto para a próxima série?' },
+  pl: { test: 'Powiadomienia push są gotowe.', restTimer: 'Przerwa dobiegła końca. Gotowy na kolejną serię?' },
+  ru: { test: 'Push-уведомления настроены.', restTimer: 'Отдых окончен. Готовы к следующему подходу?' },
+  uk: { test: 'Push-сповіщення налаштовано.', restTimer: 'Відпочинок завершено. Готові до наступного підходу?' },
+  tr: { test: 'Anlık bildirimler hazır.', restTimer: 'Dinlenme bitti. Sıradaki sete hazır mısın?' },
+  ar: { test: 'إشعارات الدفع جاهزة.', restTimer: 'انتهت الراحة. هل أنت مستعد للمجموعة التالية؟' },
+  hu: { test: 'A push értesítések készen állnak.', restTimer: 'Vége a pihenőnek. Jöhet a következő sorozat?' },
+  hi: { test: 'पुश नोटिफिकेशन तैयार हैं।', restTimer: 'आराम पूरा हुआ। अगले सेट के लिए तैयार हैं?' },
+  bn: { test: 'পুশ নোটিফিকেশন প্রস্তুত।', restTimer: 'বিশ্রাম শেষ। পরের সেটের জন্য প্রস্তুত?' },
+  th: { test: 'การแจ้งเตือนแบบพุชพร้อมใช้งานแล้ว', restTimer: 'หมดเวลาพักแล้ว พร้อมสำหรับเซตถัดไปหรือยัง?' },
+  ko: { test: '푸시 알림이 준비되었습니다.', restTimer: '휴식이 끝났습니다. 다음 세트를 시작할까요?' },
+  zh: { test: '推送通知已就绪。', restTimer: '休息结束，准备好下一组了吗？' },
+  'zh-tw': { test: '推播通知已就緒。', restTimer: '休息結束，準備好下一組了嗎？' },
+};
+
+export const pushMessage = (kind: string, language: string): Record<string, unknown> => {
+  const normalized = language.trim().toLowerCase().replace(/_/g, '-');
+  const base = normalized.split('-', 1)[0];
+  const copy = PUSH_MESSAGES[normalized] ?? PUSH_MESSAGES[base] ?? PUSH_MESSAGES.en;
+  if (kind === 'test') return { title: 'Radian', body: copy.test, tag: 'push-test' };
+  return { title: 'Radian', body: copy.restTimer, tag: 'rest-timer' };
 };
 
 const subscriptionsFor = async (database: D1DatabaseLike, accountId: string, deviceId?: string): Promise<SubscriptionRow[]> => {

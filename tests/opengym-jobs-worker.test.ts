@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import radianJobs from '../workers/radian-jobs';
-import { dispatchDueJobs, processJobMessage } from '../functions/lib/radian-api/jobs-worker';
+import { dispatchDueJobs, processJobMessage, pushMessage } from '../functions/lib/radian-api/jobs-worker';
 import type { JobWorkerEnvironment, QueueMessageLike } from '../functions/lib/radian-api/jobs-worker';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../functions/types';
 import type { sendWebPush } from '../functions/lib/radian-api/webpush';
@@ -263,5 +263,14 @@ describe('consumidor durable openGym', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('localiza mensajes push para idiomas soportados con respaldo regional y en inglés', () => {
+    expect(pushMessage('test', 'es')).toMatchObject({ body: 'Las notificaciones están listas.', tag: 'push-test' });
+    expect(pushMessage('rest_timer', 'fr')).toMatchObject({ body: 'Repos terminé. Prêt pour la série suivante ?', tag: 'rest-timer' });
+    expect(pushMessage('rest_timer', 'pt-BR')).toMatchObject({ body: 'Descanso encerrado. Pronto para a próxima série?', tag: 'rest-timer' });
+    expect(pushMessage('test', 'zh_TW')).toMatchObject({ body: '推播通知已就緒。', tag: 'push-test' });
+    expect(pushMessage('rest_timer', 'de-AT')).toMatchObject({ body: 'Pause vorbei. Bereit für den nächsten Satz?', tag: 'rest-timer' });
+    expect(pushMessage('test', 'xx-unknown')).toMatchObject({ body: 'Push notifications are ready.', tag: 'push-test' });
   });
 });
