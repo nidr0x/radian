@@ -172,24 +172,40 @@ const localeFor = async (database: D1DatabaseLike, accountId: string): Promise<s
   return row?.language ?? 'en';
 };
 
+const MAX_DISPATCH_ATTEMPTS = 8;
+const STALE_RUNNING_MS = 16 * 60_000;
+
 export const dispatchDueJobs = async (database: D1DatabaseLike, queue: JobQueueLike, now = new Date()): Promise<number> => {
   const stamp = now.toISOString();
   const cutoff = new Date(now.getTime() - 60_000).toISOString();
+  const staleRunningBefore = new Date(now.getTime() - STALE_RUNNING_MS).toISOString();
+  await database.prepare(
+    `UPDATE gym_durable_jobs
+        SET status = 'failed',
+            result_json = CASE WHEN job_type = 'coach'
+              THEN json_set(COALESCE(result_json, '{}'), '$.outcome', 'failed', '$.errorClass', 'internal')
+              ELSE json_set(COALESCE(result_json, '{}'), '$.error', 'max_attempts_exceeded') END,
+            updated_at = ?
+      WHERE attempt >= ?
+        AND ((status = 'queued' AND run_at <= ? AND updated_at <= ?)
+          OR (status = 'running' AND updated_at <= ?))`,
+  ).bind(stamp, MAX_DISPATCH_ATTEMPTS, stamp, cutoff, staleRunningBefore).run();
   const rows = await database.prepare(
     `SELECT job_id AS jobId, updated_at AS updatedAt FROM gym_durable_jobs
-      WHERE status = 'queued' AND attempt = 0 AND run_at <= ? AND updated_at <= ?
+      WHERE ((status = 'queued' AND attempt < ? AND run_at <= ? AND updated_at <= ?)
+          OR (status = 'running' AND attempt < ? AND updated_at <= ?))
       ORDER BY run_at, created_at LIMIT 100`,
-  ).bind(stamp, cutoff).all<{ jobId: string; updatedAt: string }>();
+  ).bind(MAX_DISPATCH_ATTEMPTS, stamp, cutoff, MAX_DISPATCH_ATTEMPTS, staleRunningBefore).all<{ jobId: string; updatedAt: string }>();
   let dispatched = 0;
   for (const row of rows.results) {
     try {
       await queue.send({ jobId: row.jobId });
       await database.prepare(
         `UPDATE gym_durable_jobs SET updated_at = ?
-          WHERE job_id = ? AND status = 'queued' AND attempt = 0 AND updated_at = ?`,
+          WHERE job_id = ? AND status IN ('queued', 'running') AND updated_at = ?`,
       ).bind(stamp, row.jobId, row.updatedAt).run();
       dispatched++;
-    } catch { /* retain queued state for the next scheduled sweep */ }
+    } catch { /* retain current state for the next scheduled sweep */ }
   }
   return dispatched;
 };

@@ -23,11 +23,31 @@ describe('cola de limpieza de medios eliminados', () => {
         removed.push(key);
       },
     });
-    const remaining = database.prepare('SELECT object_key AS objectKey, attempts, last_error AS lastError FROM gym_media_cleanup_objects').all() as Array<{ objectKey: string; attempts: number; lastError: string | null }>;
+    const remaining = database.prepare('SELECT object_key AS objectKey, attempts, last_error AS lastError, not_before AS notBefore FROM gym_media_cleanup_objects').all() as Array<{ objectKey: string; attempts: number; lastError: string | null; notBefore: string }>;
 
     expect(result).toEqual({ deleted: 1, failed: 1 });
     expect(removed).toEqual(['removed/photo']);
-    expect(remaining).toEqual([{ objectKey: 'retry/video', attempts: 1, lastError: 'delete_failed' }]);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject({ objectKey: 'retry/video', attempts: 1, lastError: 'delete_failed' });
+    expect(Date.parse(remaining[0].notBefore)).toBeGreaterThan(Date.now());
+
+    // An immediate subsequent run skips the backed-off object instead of retrying it right away.
+    const immediateRetry = await drainMediaCleanup(d1, {
+      delete: async (key) => { removed.push(key); },
+    });
+    expect(immediateRetry).toEqual({ deleted: 0, failed: 0 });
+  });
+
+  it('omite objetos que agotaron los reintentos para no bloquear el resto de la cola', async () => {
+    const { database, d1 } = makeDatabase();
+    database.prepare('INSERT INTO gym_media_cleanup_objects (object_key, queued_at, attempts) VALUES (?, ?, ?), (?, ?, ?)')
+      .run('poison/file', '2026-10-26T00:00:00.000Z', 10, 'healthy/file', '2026-10-26T00:00:01.000Z', 0);
+    const deleted: string[] = [];
+
+    const result = await drainMediaCleanup(d1, { delete: async (key) => { deleted.push(key); } }, 1);
+
+    expect(result).toEqual({ deleted: 1, failed: 0 });
+    expect(deleted).toEqual(['healthy/file']);
   });
 
   it('no borra una imagen que recuperó una referencia y la saca de la cola', async () => {
