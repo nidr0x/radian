@@ -1,8 +1,7 @@
-import { isRecord, json } from '../../lib/auth';
+import { getAccountRoles, isRecord, json } from '../../lib/auth';
 import { readGymState } from '../../lib/db/radian/state';
-import { getAccountRoles } from '../../lib/auth';
 import { getAccountSecurity } from '../../lib/radian-api/account-security';
-import { requireAdmin } from '../../lib/radian-api/admin';
+import { recordAdminEvent, requireAdmin } from '../../lib/radian-api/admin';
 import type { SyncContext } from '../../types';
 
 interface AdminUserRow {
@@ -39,12 +38,19 @@ export const onRequestGet = async (context: SyncContext): Promise<Response> => {
     readGymState(database, id),
   ]);
   const state = snapshot.state ?? {};
+  const routines = objects(state.routines);
+  const bodyweight = objects(state.bodyweight);
+  const measurements = objects(state.measurements);
   const workouts = objects(state.workouts).filter((workout) => Array.isArray(workout.entries)
     && workout.entries.every((entry) => isRecord(entry) && Array.isArray(entry.sets)))
     .map((workout) => {
       const { media: _media, ...ownerOnlyMedia } = workout;
       return ownerOnlyMedia;
     });
+  const dataView = admin.env.ADMIN_DATA_VIEW === '1' || admin.env.ADMIN_DATA_VIEW === 'on';
+  if (dataView) {
+    await recordAdminEvent(database, context, admin.user, 'admin.user.data_view', true, { id: user.id, name: user.name }).catch(() => {});
+  }
   return json({
     user: {
       id: user.id,
@@ -61,9 +67,18 @@ export const onRequestGet = async (context: SyncContext): Promise<Response> => {
     },
     unit: state.unit === 'lb' ? 'lb' : 'kg',
     lastSync: milliseconds(user.updatedAt),
-    routines: objects(state.routines),
-    bodyweight: objects(state.bodyweight),
-    measurements: objects(state.measurements),
-    workouts,
+    dataView,
+    counts: {
+      workouts: workouts.length,
+      bodyweight: bodyweight.length,
+      measurements: measurements.length,
+      routines: routines.length,
+    },
+    ...(dataView ? {
+      routines,
+      bodyweight,
+      measurements,
+      workouts,
+    } : {}),
   });
 };

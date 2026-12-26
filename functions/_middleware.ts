@@ -36,6 +36,7 @@ const allowsPairBinary = (path: string, method: string, contentType: string | un
   && (path === '/api/pair/v2' || path === '/api/pair/v2/media');
 
 export const onRequest = async (context: MiddlewareContext): Promise<Response> => {
+  const requestId = context.request.headers.get('cf-ray') || crypto.randomUUID();
   let response: Response;
   try {
     const url = new URL(context.request.url);
@@ -61,12 +62,14 @@ export const onRequest = async (context: MiddlewareContext): Promise<Response> =
     console.error('Unhandled Pages Function error', {
       path: new URL(context.request.url).pathname,
       error: error instanceof Error ? error.name : 'unknown',
+      requestId,
     });
-    response = json({ error: 'internal_error', message: 'No se ha podido completar la solicitud.' }, 500);
+    response = json({ error: 'internal_error', message: 'No se ha podido completar la solicitud.', requestId }, 500);
   }
   const headers = new Headers(response.headers);
   Object.entries(securityHeaders).forEach(([name, value]) => headers.set(name, value));
   headers.set('Content-Security-Policy', contentSecurityPolicy(umamiOrigin(context.env.UMAMI_ORIGIN)));
+  headers.set('X-Request-Id', requestId);
   if (new URL(context.request.url).protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };

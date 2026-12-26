@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dispatchDueJobs, processJobMessage } from '../functions/lib/radian-api/jobs-worker';
+import radianJobs from '../workers/radian-jobs';
+import { dispatchDueJobs, processJobMessage, pushMessage } from '../functions/lib/radian-api/jobs-worker';
 import type { JobWorkerEnvironment, QueueMessageLike } from '../functions/lib/radian-api/jobs-worker';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../functions/types';
 import type { sendWebPush } from '../functions/lib/radian-api/webpush';
+import { openTestDatabase } from './support/radian-d1';
 
 interface MemoryJob {
   jobId: string;
@@ -194,5 +196,81 @@ describe('consumidor durable openGym', () => {
 
     expect(count).toBe(1);
     expect(queue.send).toHaveBeenCalledWith({ jobId: 'job_12345678901234567890' });
+  });
+
+  it('rescata jobs encolados con reintentos previos y jobs running atascados, y falla los agotados', async () => {
+    const { database, d1 } = openTestDatabase();
+    try {
+      const now = new Date('2026-10-26T12:30:00.000Z');
+      database.prepare(
+        `INSERT INTO gym_durable_jobs (job_id, account_id, owner_type, owner_key, job_type, idempotency_key, status, payload_json, run_at, created_at, updated_at, attempt)
+         VALUES
+           ('job_retry_queued_001', 'account-a', 'account', 'account-a', 'push', 'key-1', 'queued', '{"kind":"test"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:05:00.000Z', 2),
+           ('job_stale_running_01', 'account-a', 'account', 'account-a', 'push', 'key-2', 'running', '{"kind":"test"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:10:00.000Z', 1),
+           ('job_exhausted_000001', 'account-a', 'account', 'account-a', 'coach', 'key-3', 'running', '{"kind":"review"}', '2026-10-26T12:00:00.000Z', '2026-10-26T12:00:00.000Z', '2026-10-26T12:10:00.000Z', 8)`,
+      ).run();
+      const queue = { send: vi.fn().mockResolvedValue(undefined) };
+
+      const count = await dispatchDueJobs(d1, queue, now);
+
+      expect(count).toBe(2);
+      expect(queue.send).toHaveBeenCalledTimes(2);
+      expect(queue.send).toHaveBeenNthCalledWith(1, { jobId: 'job_retry_queued_001' });
+      expect(queue.send).toHaveBeenNthCalledWith(2, { jobId: 'job_stale_running_01' });
+      const exhausted = database.prepare('SELECT status, result_json AS resultJson FROM gym_durable_jobs WHERE job_id = ?')
+        .get('job_exhausted_000001') as { status: string; resultJson: string };
+      expect(exhausted.status).toBe('failed');
+      expect(JSON.parse(exhausted.resultJson)).toMatchObject({ outcome: 'failed', errorClass: 'internal' });
+    } finally {
+      database.close();
+    }
+  });
+
+  it('aisla errores de tareas programadas individuales sin tumbar las demás', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db: D1DatabaseLike = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => null,
+          all: async () => {
+            if (sql.includes('gym_durable_jobs')) throw new Error('due jobs query failed');
+            return { results: [] };
+          },
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        }),
+      }),
+      batch: async (statements) => statements.map(() => ({ success: true, meta: { changes: 0 } })),
+    };
+    const pending: Promise<unknown>[] = [];
+    try {
+      radianJobs.scheduled(
+        { cron: '*/5 * * * *' },
+        {
+          DB: db,
+          PUSH_QUEUE: { send: vi.fn().mockResolvedValue(undefined) },
+          MEDIA_BUCKET: { delete: vi.fn().mockResolvedValue(undefined) },
+          PAIR_OBJECTS: { delete: vi.fn().mockResolvedValue(undefined) },
+        } as unknown as Parameters<typeof radianJobs.scheduled>[1],
+        { waitUntil: (promise) => { pending.push(promise); } },
+      );
+
+      expect(pending).toHaveLength(4);
+      await expect(Promise.all(pending)).resolves.toHaveLength(4);
+      expect(errorSpy).toHaveBeenCalledWith('Scheduled task failed', {
+        task: 'dispatchDueJobs',
+        error: 'due jobs query failed',
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('localiza mensajes push para idiomas soportados con respaldo regional y en inglés', () => {
+    expect(pushMessage('test', 'es')).toMatchObject({ body: 'Las notificaciones están listas.', tag: 'push-test' });
+    expect(pushMessage('rest_timer', 'fr')).toMatchObject({ body: 'Repos terminé. Prêt pour la série suivante ?', tag: 'rest-timer' });
+    expect(pushMessage('rest_timer', 'pt-BR')).toMatchObject({ body: 'Descanso encerrado. Pronto para a próxima série?', tag: 'rest-timer' });
+    expect(pushMessage('test', 'zh_TW')).toMatchObject({ body: '推播通知已就緒。', tag: 'push-test' });
+    expect(pushMessage('rest_timer', 'de-AT')).toMatchObject({ body: 'Pause vorbei. Bereit für den nächsten Satz?', tag: 'rest-timer' });
+    expect(pushMessage('test', 'xx-unknown')).toMatchObject({ body: 'Push notifications are ready.', tag: 'push-test' });
   });
 });

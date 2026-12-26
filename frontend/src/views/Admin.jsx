@@ -57,6 +57,13 @@ function UserDetail({ id, viewerOwner, onChanged, close }) {
   // left exactly this account un-disableable. setsDone/workoutVolume walk entries and sets, so
   // an entry that lacks either has nothing to show and is skipped rather than drawn.
   const workouts = (d.workouts || []).filter(w => w && Array.isArray(w.entries) && w.entries.every(e => e && Array.isArray(e.sets)))
+  const counts = d.counts || {
+    workouts: workouts.length,
+    bodyweight: (d.bodyweight || []).length,
+    measurements: (d.measurements || []).length,
+    routines: (d.routines || []).length,
+  }
+  const dataView = d.dataView === true
   // Their whole record as the admin API already returns it — the export the delete sheet offers.
   const exportUser = () => {
     const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })
@@ -113,10 +120,10 @@ function UserDetail({ id, viewerOwner, onChanged, close }) {
       <span className="adm-pill">joined {u.created ? fmtDate(u.created.slice(0, 10)) : '–'}</span>
     </div>
     <div className="tiles" style={{ textAlign: 'start' }}>
-      <div className="tile"><div className="l">Workouts</div><div className="v" style={{ fontSize: '1.1rem' }}>{workouts.length}</div></div>
-      <div className="tile"><div className="l">Weigh-ins</div><div className="v" style={{ fontSize: '1.1rem' }}>{d.bodyweight.length}</div></div>
-      <div className="tile"><div className="l">Measurements</div><div className="v" style={{ fontSize: '1.1rem' }}>{(d.measurements || []).length}</div></div>
-      <div className="tile"><div className="l">Routines</div><div className="v" style={{ fontSize: '1.1rem' }}>{d.routines.length}</div></div>
+      <div className="tile"><div className="l">Workouts</div><div className="v" style={{ fontSize: '1.1rem' }}>{counts.workouts}</div></div>
+      <div className="tile"><div className="l">Weigh-ins</div><div className="v" style={{ fontSize: '1.1rem' }}>{counts.bodyweight}</div></div>
+      <div className="tile"><div className="l">Measurements</div><div className="v" style={{ fontSize: '1.1rem' }}>{counts.measurements}</div></div>
+      <div className="tile"><div className="l">Routines</div><div className="v" style={{ fontSize: '1.1rem' }}>{counts.routines}</div></div>
       <div className="tile"><div className="l">Last sync</div><div className="v" style={{ fontSize: '.95rem' }}>{rel(d.lastSync)}</div></div>
     </div>
     {viewerOwner && !u.owner && !u.disabled && <>
@@ -154,7 +161,7 @@ function UserDetail({ id, viewerOwner, onChanged, close }) {
             onConfirm: doDelete,
           }),
         })}>Delete account</button>
-      <button className="btn" style={{ marginBottom: 4 }} onClick={exportUser}>Download their data</button>
+      {dataView && <button className="btn" style={{ marginBottom: 4 }} onClick={exportUser}>Download their data</button>}
       <div className="adm-hint">Deleting removes the account and every trace of its training history from this server.</div>
       {pwInstance && <>
         <button className="btn" style={{ margin: '14px 0 4px' }} onClick={resetPassword}>Reset password</button>
@@ -164,7 +171,9 @@ function UserDetail({ id, viewerOwner, onChanged, close }) {
       </>}
     </>}
     <h4 className="sec">Workout history</h4>
-    {workouts.length ? <div className="list" style={{ gap: 0 }}>
+    {!dataView
+      ? <div className="adm-empty">Training history is hidden by default for privacy. Set ADMIN_DATA_VIEW=1 to enable audited inspection.</div>
+      : workouts.length ? <div className="list" style={{ gap: 0 }}>
       {workouts.slice(0, 60).map(w => <div key={w.id} className="row between" style={{ padding: '9px 2px', borderBottom: '1px solid var(--sep)' }}>
         <div><div className="small" style={{ fontWeight: 600 }}>{w.name}</div>
           <div className="dim" style={{ fontSize: '.72rem' }}>{fmtDate(w.d, true)} · {fmtDur((w.end || w.start) - w.start)} · {setsDone(w)} sets{w.prs?.length ? ' · ' + w.prs.length + ' PR' : ''}</div></div>

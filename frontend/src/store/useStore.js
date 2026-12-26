@@ -895,7 +895,7 @@ export const useStore = create((set, get) => {
       await migrateLegacyMedia()
       return
     }
-    const useRecord = S => {
+    const applyRecord = S => {
       S = sanitizeAccent(Object.assign(clone(DEF), S))
       S.customEx = healCustomEx(S.customEx)
       registerCustom(S.customEx)
@@ -915,11 +915,11 @@ export const useStore = create((set, get) => {
       } catch { /* IndexedDB remains the durable profile copy. */ }
     }
     if (!localBelongsHere) {
-      useRecord(record.state)
+      applyRecord(record.state)
     } else {
       const current = local || get().S
       const merged = joinTabs(current, record.state, false)
-      if (sameCopy(merged, record.state)) useRecord(record.state)
+      if (sameCopy(merged, record.state)) applyRecord(record.state)
       else if (sameCopy(merged, current)) {
         if (sameCopy(current, record.state)) {
           const savedMeta = restoreProfileMeta(record, owner, current)
@@ -2054,7 +2054,6 @@ export const useStore = create((set, get) => {
     // Public config from /api/config (invite_only, allow_guest). null until the first successful
     // fetch — the login screen and boot both read it, so it is fetched once and cached here
     // rather than by each screen that happens to need it.
-    config: null,
     async loadConfig() {
       if (get().config) return get().config
       return get().refreshConfig()

@@ -43,7 +43,7 @@ const context = (
   if (options.authorization) headers.set('Authorization', options.authorization);
   return {
     request: new Request(`${origin}${path}`, { method, headers, ...(body ? { body } : {}) }),
-    env: { DB: database, OPENGYM_API: '1', PASSWORD_LOGIN: '1' },
+    env: { DB: database, PASSWORD_LOGIN: '1' },
   };
 };
 

@@ -5,7 +5,6 @@ import { readSmallText } from './request';
 import type { McpAuthenticatedRequest } from '../mcpAuth';
 import type { SyncContext } from '../../types';
 import * as syncMerge from '../../../frontend/src/lib/sync-merge.js';
-// @ts-expect-error The shared JavaScript unit converter is bundled through sync-merge but has no Functions declaration.
 import * as units from '../../../frontend/src/lib/units.js';
 
 const PROTOCOLS = ['2025-06-18', '2026-07-28'];

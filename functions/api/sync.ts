@@ -1,40 +1,20 @@
 import { enforceAuthRateLimit, isRecord } from '../lib/auth';
+import { readSmallText } from '../lib/radian-api/request';
 import type { SyncContext } from '../types';
 
 const MAX_BODY_BYTES = 900_000;
 const SYNC_KEY_PATTERN = /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){2}$/;
 
-const readBoundedText = async (request: Request): Promise<string> => {
-  const contentLength = Number(request.headers.get('Content-Length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) throw new Error('BODY_TOO_LARGE');
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new Error('BODY_TOO_LARGE');
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-};
-
 type SyncRow = { payload: string; updatedAt: string; expiresAt?: string };
 
 const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response => new Response(JSON.stringify(body), {
   status,
-  headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders },
+  headers: {
+    'Cache-Control': 'no-store',
+    'Content-Type': 'application/json; charset=utf-8',
+    Deprecation: 'true',
+    ...extraHeaders,
+  },
 });
 
 const keyFromRequest = (request: Request): string | undefined => {
@@ -109,11 +89,9 @@ export const onRequestPut = async (context: SyncContext): Promise<Response> => {
   ).bind(new Date().toISOString()).run();
   await context.env.DB!.prepare('DELETE FROM sync_storage_daily_quota WHERE quota_day < ?').bind(new Date().toISOString().slice(0, 10)).run();
 
-  let body: string;
-  try {
-    body = await readBoundedText(context.request);
-  } catch (error: unknown) {
-    const tooLarge = error instanceof Error && error.message === 'BODY_TOO_LARGE';
+  const bodyResult = await readSmallText(context.request, MAX_BODY_BYTES, { fatal: true, allowEmpty: true });
+  if (!bodyResult.ok) {
+    const tooLarge = bodyResult.reason === 'too-large';
     return json(tooLarge
       ? { error: 'payload_too_large', message: 'La copia local es demasiado grande.' }
       : { error: 'invalid_json', message: 'El contenido enviado no es JSON válido.' }, tooLarge ? 413 : 400);
@@ -121,7 +99,7 @@ export const onRequestPut = async (context: SyncContext): Promise<Response> => {
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    parsed = JSON.parse(bodyResult.value);
   } catch {
     return json({ error: 'invalid_json', message: 'El contenido enviado no es JSON válido.' }, 400);
   }

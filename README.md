@@ -48,8 +48,10 @@ The Vite server proxies `/api` to `API_TARGET`, which defaults to `http://127.0.
 ```sh
 npm test
 npm --prefix frontend test
+npm run lint
 npm run lint:functions
 npm run build:functions
+npm run build:jobs
 ```
 
 ## Deploy to Cloudflare Pages

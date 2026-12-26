@@ -93,14 +93,14 @@ export const enforceAuthRateLimit = async (context: SyncContext, route: string, 
   const now = new Date();
   const windowStartedAt = new Date(now.getTime() - 60 * 1000).toISOString();
   try {
-    await database.prepare(
+    const row = await database.prepare(
       `INSERT INTO auth_rate_limits (key, window_started_at, attempts)
        VALUES (?, ?, 1)
        ON CONFLICT(key) DO UPDATE SET
          attempts = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.attempts + 1 END,
-         window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END`,
-    ).bind(key, now.toISOString(), windowStartedAt, windowStartedAt).run();
-    const row = await database.prepare('SELECT attempts, window_started_at AS windowStartedAt FROM auth_rate_limits WHERE key = ?').bind(key).first<{ attempts: number; windowStartedAt: string }>();
+         window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END
+       RETURNING attempts, window_started_at AS windowStartedAt`,
+    ).bind(key, now.toISOString(), windowStartedAt, windowStartedAt).first<{ attempts: number; windowStartedAt: string }>();
     if (!row) return json({ error: 'rate_limit_unavailable', message: 'La protección de autenticación no está disponible.' }, 503);
     if (row.attempts > rateLimitMax(route)) return json({ error: 'rate_limited', message: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.' }, 429, { 'Retry-After': '60' });
   } catch {

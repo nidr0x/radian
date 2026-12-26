@@ -34,7 +34,7 @@ import { clampIncline, inclineFrom } from './incline.js'
 export function parseCSV(text) {
   const rows = []
   let row = [], field = '', quoted = false
-  const s = String(text).replace(/^﻿/, '')
+  const s = String(text).replace(/^\uFEFF/, '')
   const sep = delimiterOf(s)
   for (let i = 0; i < s.length; i++) {
     const c = s[i]

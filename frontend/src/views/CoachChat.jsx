@@ -25,7 +25,7 @@ import { DEMO } from '../lib/demo.js'
 import { MOBILE } from '../lib/mobile.js'
 import ChatInput from '../components/ChatInput.jsx'
 import {
-  coachAvailable, hasConsent, emptyCoach, appendChat, recordTiming, estimateMs, profileLines,
+  hasConsent, emptyCoach, appendChat, recordTiming, estimateMs, profileLines,
   markStale, applicable, applyChangeSet, applyCreatedPlan, recordDismissal, recordDebrief, logEntry,
   changeTitle, changeValues, exName, canRevert, revertLast
 } from '../lib/coach.js'
@@ -43,7 +43,6 @@ import '../coach.css'
 export default function CoachChat() {
   const nav = useNavigate()
   const S = useStore(s => s.S)
-  const user = useStore(s => s.user)
   const config = useStore(s => s.config)
   const coachLocal = useStore(s => s.coachLocal)
   const update = useStore(s => s.update)
@@ -305,7 +304,7 @@ function Typing({ S, kind, coachLocal, config }) {
 
 /* ---------------------------------- the plan ---------------------------------- */
 
-function PlanCard({ p, S, update, toast, nav, refresh }) {
+function PlanCard({ p, S, update, toast, nav: _nav, refresh }) {
   const b = p.bundle
   const [tab, setTab] = useState(0)
   const [schedule, setSchedule] = useState(true)

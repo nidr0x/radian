@@ -204,7 +204,7 @@ export function cleanUrl(raw) {
   return u.href.length <= MAX_URL ? u.href : null
 }
 
-const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/i
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 function plausibleHost(host) {
   if (host.startsWith('[') && host.endsWith(']')) return true               // IPv6
   const h = host.replace(/\.$/, '').toLowerCase()

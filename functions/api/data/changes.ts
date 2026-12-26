@@ -31,31 +31,61 @@ export const onRequestGet = async (context: SyncContext): Promise<Response> => {
     ).bind(authenticated.user.id, after).first<{ writeId: string | null }>();
     if (!base?.writeId || (suppliedWid !== null && suppliedWid !== base.writeId)) return snapshotRequired(current.rev, current.wid);
   }
-  const next = await database.prepare(
-    'SELECT MIN(revision) AS revision FROM gym_sync_changes WHERE account_id = ? AND revision > ?',
-  ).bind(authenticated.user.id, after).first<{ revision: number | null }>();
-  if (next?.revision === null || next?.revision === undefined) return snapshotRequired(current.rev, current.wid);
-  if (next.revision !== after + 1) return snapshotRequired(current.rev, current.wid);
   const rows = await database.prepare(
     `SELECT revision, write_id AS writeId, field_path AS fieldPath, value_json AS valueJson, deleted
-       FROM gym_sync_changes WHERE account_id = ? AND revision = ? ORDER BY ordinal LIMIT ?`,
-  ).bind(authenticated.user.id, next.revision, MAX_SYNC_BATCH_CHANGES + 1).all<ChangeRow>();
-  if (!rows.results.length || rows.results.length > MAX_SYNC_BATCH_CHANGES || rows.results.some((row) => !row.writeId || row.fieldPath === '$document')) {
-    return snapshotRequired(current.rev, current.wid);
+       FROM gym_sync_changes WHERE account_id = ? AND revision > ? ORDER BY revision, ordinal LIMIT ?`,
+  ).bind(authenticated.user.id, after, MAX_SYNC_BATCH_CHANGES + 1).all<ChangeRow>();
+  if (!rows.results.length) return snapshotRequired(current.rev, current.wid);
+
+  const byRevision = new Map<number, ChangeRow[]>();
+  for (const row of rows.results) {
+    const bucket = byRevision.get(row.revision);
+    if (bucket) bucket.push(row);
+    else byRevision.set(row.revision, [row]);
   }
+  const revisions = [...byRevision.keys()];
+  if (rows.results.length > MAX_SYNC_BATCH_CHANGES) {
+    if (revisions.length <= 1) return snapshotRequired(current.rev, current.wid);
+    // Drop the final revision when truncated at the query limit so we never emit a partial revision.
+    byRevision.delete(revisions.pop()!);
+  }
+
+  const encoder = new TextEncoder();
   const changes: GymSyncChange[] = [];
   let bytes = 0;
-  try {
-    for (const row of rows.results) {
-      const value = JSON.parse(row.valueJson ?? row.fieldPath) as GymSyncChange;
-      bytes += new TextEncoder().encode(JSON.stringify(value)).byteLength;
-      if (bytes > MAX_SYNC_BATCH_BYTES) return snapshotRequired(current.rev, current.wid);
-      changes.push(value);
+  let lastRev = after;
+  let lastWid: string | null = null;
+  let expectedRev = after + 1;
+
+  for (const revision of revisions) {
+    if (revision !== expectedRev) break;
+    const group = byRevision.get(revision)!;
+    if (group.some((row) => !row.writeId || row.fieldPath === '$document')) break;
+    if (changes.length + group.length > MAX_SYNC_BATCH_CHANGES) break;
+
+    const parsed: GymSyncChange[] = [];
+    let groupBytes = 0;
+    let valid = true;
+    try {
+      for (const row of group) {
+        const value = JSON.parse(row.valueJson ?? row.fieldPath) as GymSyncChange;
+        groupBytes += encoder.encode(JSON.stringify(value)).byteLength;
+        parsed.push(value);
+      }
+    } catch {
+      valid = false;
     }
-  } catch {
-    return snapshotRequired(current.rev, current.wid);
+    if (!valid || bytes + groupBytes > MAX_SYNC_BATCH_BYTES) break;
+
+    changes.push(...parsed);
+    bytes += groupBytes;
+    lastRev = revision;
+    lastWid = group[0].writeId!;
+    expectedRev = revision + 1;
   }
-  return json({ version: 2, rev: next.revision, wid: rows.results[0].writeId, changes, more: next.revision < current.rev });
+
+  if (lastRev === after) return snapshotRequired(current.rev, current.wid);
+  return json({ version: 2, rev: lastRev, wid: lastWid, changes, more: lastRev < current.rev });
 };
 
 export const onRequestPost = async (context: SyncContext): Promise<Response> => {

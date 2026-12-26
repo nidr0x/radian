@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -83,6 +84,22 @@ const readFileExists = path => {
   return existsSync(path)
 }
 
+const checkCspScriptHashes = (html, problems) => {
+  const middlewarePath = fileURLToPath(new URL('../../functions/_middleware.ts', import.meta.url))
+  if (!existsSync(middlewarePath)) {
+    problems.push('functions/_middleware.ts: missing for CSP script hash verification')
+    return
+  }
+  const middleware = readFileSync(middlewarePath, 'utf8')
+  const allowedHashes = new Set([...middleware.matchAll(/'(sha256-[A-Za-z0-9+/=]+)'/g)].map(m => m[1]))
+  for (const match of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const hash = 'sha256-' + createHash('sha256').update(match[1], 'utf8').digest('base64')
+    if (!allowedHashes.has(hash)) {
+      problems.push(`index.html: inline script hash '${hash}' is missing from functions/_middleware.ts CSP`)
+    }
+  }
+}
+
 export function checkPwaBundle(root) {
   const assets = join(root, 'assets')
   let files
@@ -93,6 +110,31 @@ export function checkPwaBundle(root) {
     if (!file.endsWith('.js')) continue
     const source = readFileSync(join(assets, file), 'utf8')
     if (/@capacitor(?:\/|-)|CapacitorHttp|capacitor:\/\/localhost/i.test(source)) problems.push(`${file}: native dependency reference found`)
+    if (/\(\?<[=!]/.test(source)) problems.push(`${file}: Safari <16.4 incompatible regex lookbehind found`)
+  }
+  const indexPath = join(root, 'index.html')
+  if (!existsSync(indexPath)) problems.push('index.html: missing from build output')
+  else {
+    const html = readFileSync(indexPath, 'utf8')
+    if (/user-scalable\s*=\s*no/i.test(html)) problems.push('index.html: viewport disables pinch-to-zoom (user-scalable=no)')
+    checkCspScriptHashes(html, problems)
+  }
+  const swPath = join(root, 'sw.js')
+  if (!existsSync(swPath)) problems.push('sw.js: missing from build output')
+  else {
+    const sw = readFileSync(swPath, 'utf8')
+    if (sw.includes('__BUILD__') || sw.includes('__LAZY__')) problems.push('sw.js: unstamped __BUILD__ or __LAZY__ placeholder')
+    const lazyMatch = sw.match(/const LAZY = ([^\n;]+)/)
+    if (!lazyMatch) problems.push('sw.js: missing LAZY asset list')
+    else {
+      try {
+        const raw = JSON.parse(lazyMatch[1].trim())
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!Array.isArray(parsed)) problems.push('sw.js: LAZY asset list is not an array')
+      } catch {
+        problems.push('sw.js: LAZY asset list is not valid JSON')
+      }
+    }
   }
   checkWorkoutGuide(root, problems)
   return problems

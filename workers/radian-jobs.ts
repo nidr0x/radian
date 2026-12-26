@@ -11,14 +11,25 @@ interface ScheduledControllerLike { cron: string }
 interface ExecutionContextLike { waitUntil(promise: Promise<unknown>): void }
 type WorkerBindings = Env & PushEnvironment & { MEDIA_BUCKET?: MediaCleanupBucket; PAIR_OBJECTS?: PairR2Bucket };
 
+const runScheduledTask = async (task: string, work: () => Promise<unknown>): Promise<void> => {
+  try {
+    await work();
+  } catch (error: unknown) {
+    console.error('Scheduled task failed', {
+      task,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+};
+
 export default {
   queue(batch: QueueBatchLike, env: WorkerBindings): Promise<void> {
     return processQueueBatch(batch, env);
   },
   scheduled(_controller: ScheduledControllerLike, env: WorkerBindings, context: ExecutionContextLike): void {
-    if (env.PUSH_QUEUE) context.waitUntil(dispatchDueJobs(env.DB, env.PUSH_QUEUE));
-    if (env.MEDIA_BUCKET) context.waitUntil(drainMediaCleanup(env.DB, env.MEDIA_BUCKET));
-    if (env.PAIR_OBJECTS) context.waitUntil(flushPairCleanup(env.DB, env.PAIR_OBJECTS));
-    context.waitUntil(cleanupExpiredOperationalRecords(env.DB));
+    if (env.PUSH_QUEUE) context.waitUntil(runScheduledTask('dispatchDueJobs', () => dispatchDueJobs(env.DB, env.PUSH_QUEUE!)));
+    if (env.MEDIA_BUCKET) context.waitUntil(runScheduledTask('drainMediaCleanup', () => drainMediaCleanup(env.DB, env.MEDIA_BUCKET!)));
+    if (env.PAIR_OBJECTS) context.waitUntil(runScheduledTask('flushPairCleanup', () => flushPairCleanup(env.DB, env.PAIR_OBJECTS!)));
+    context.waitUntil(runScheduledTask('cleanupExpiredOperationalRecords', () => cleanupExpiredOperationalRecords(env.DB)));
   },
 };
