@@ -5,7 +5,7 @@ import type { SyncContext } from '../functions/types';
 import { onRequestPost as createDeviceLink } from '../functions/api/account/device-link';
 import { onRequestPost as deviceLinkOptions } from '../functions/api/device-link/options';
 import { onRequestPost as deviceLinkVerify } from '../functions/api/device-link/verify';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const webauthn = vi.hoisted(() => ({ verifyRegistrationResponse: vi.fn() }));
 vi.mock('@simplewebauthn/server', async (importOriginal) => {

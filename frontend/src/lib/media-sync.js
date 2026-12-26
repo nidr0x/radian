@@ -154,12 +154,13 @@ export function createMediaSync(deps = {}) {
     if (!force && d.now() < retryNotBefore) return
     if (retryRejected) { missBackoff.clear(); rejectTold.clear() }
 
+    const accountHeader = session.uid ? { 'X-Radian-Account': String(session.uid) } : undefined
     let missing = []
     let usage = null
     try {
       for (let i = 0; i < refs.length; i += MISSING_CHUNK) {
         if (!isCurrent(session)) return
-        const r = await d.api('/api/media/missing', { method: 'POST', body: JSON.stringify({ hashes: refs.slice(i, i + MISSING_CHUNK) }), signal: session.signal })
+        const r = await d.api('/api/media/missing', { method: 'POST', body: JSON.stringify({ hashes: refs.slice(i, i + MISSING_CHUNK) }), signal: session.signal, ...(accountHeader ? { headers: accountHeader } : {}) })
         if (!isCurrent(session)) return
         if (Array.isArray(r?.missing)) missing.push(...r.missing)
         if (r?.usage) usage = r.usage
@@ -205,7 +206,7 @@ export function createMediaSync(deps = {}) {
       if (!force && rec.size > BG_UPLOAD_METERED_MAX_MB * MB && !d.allowed()) { deferred++; continue }   // big files wait for Wi-Fi
       if (!force && active(upBackoff, session.owner, h)) { skipped++; continue }
       try {
-        const res = await d.apiUpload('/api/media/' + h, rec.blob, rec.mime, { signal: session.signal })
+        const res = await d.apiUpload('/api/media/' + h, rec.blob, rec.mime, { signal: session.signal, ...(accountHeader ? { headers: accountHeader } : {}) })
         if (!isCurrent(session)) return
         await d.media.markSynced(h, session.owner)
         if (!isCurrent(session)) return
@@ -215,6 +216,7 @@ export function createMediaSync(deps = {}) {
       } catch (e) {
         if (!isCurrent(session)) return
         const code = e?.code
+        if (code === 'account-mismatch' || code === 'account-changed') { stopped = true; break }
         if (code === 'media-quota') {
           if (!quotaTold) {
             quotaTold = true

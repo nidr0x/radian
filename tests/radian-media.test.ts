@@ -4,7 +4,7 @@ import { mp4, webm } from '../frontend/src/lib/media-samples.test-util.js';
 import type { D1PreparedStatementLike, SyncContext } from '../functions/types';
 import type { R2BucketLike } from '../functions/lib/media/objects';
 import { writeGymState } from '../functions/lib/db/radian/state';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const mocks = vi.hoisted(() => ({ getAuthenticatedContext: vi.fn(), enforceAuthRateLimit: vi.fn() }));
 vi.mock('../functions/lib/auth', async (importOriginal) => {
@@ -13,6 +13,7 @@ vi.mock('../functions/lib/auth', async (importOriginal) => {
 });
 
 import { onRequestPut } from '../functions/api/media/[hash]';
+import { onRequestPost as missingMedia } from '../functions/api/media/missing';
 import { onRequestPost as sweepMedia } from '../functions/api/media/sweep';
 
 const openDatabases: Array<ReturnType<typeof openTestDatabase>> = [];
@@ -43,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => { while (openDatabases.length) openDatabases.pop()?.database.close(); });
 
-describe('almacén de medios openGym', () => {
+describe('almacén de medios Radian', () => {
   it('detecta el formato por la firma, no por el MIME declarado', () => {
     expect(detectMediaMime(Uint8Array.from([0xff, 0xd8, 0xff, 0x00]))).toBe('image/jpeg');
     expect(detectMediaMime(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe('image/png');
@@ -107,7 +108,7 @@ describe('almacén de medios openGym', () => {
     const firstHash = await sha256Hex(firstBytes);
     const secondHash = await sha256Hex(secondBytes);
     const request = (bytes: Uint8Array, hash: string) => ({
-      request: new Request(`https://opengym.local/api/media/${hash}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: requestBody(bytes) }),
+      request: new Request(`https://radian.local/api/media/${hash}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: requestBody(bytes) }),
       env: { DB: d1, MEDIA_BUCKET: bucket, MEDIA_QUOTA_MB: '0.000006' },
     });
 
@@ -135,7 +136,7 @@ describe('almacén de medios openGym', () => {
     const hash = await sha256Hex(bytes);
     try {
       const response = await onRequestPut({
-        request: new Request(`https://opengym.local/api/media/${hash}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: requestBody(bytes) }),
+        request: new Request(`https://radian.local/api/media/${hash}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: requestBody(bytes) }),
         env: { DB: d1, MEDIA_BUCKET: bucket, MEDIA_QUOTA_MB: '0' },
       });
 
@@ -154,7 +155,7 @@ describe('almacén de medios openGym', () => {
     const bucket = { ...makeBucket(), delete: vi.fn(async () => { throw new Error('temporary R2 failure'); }) };
 
     const response = await sweepMedia({
-      request: new Request('https://opengym.local/api/media/sweep', { method: 'POST' }),
+      request: new Request('https://radian.local/api/media/sweep', { method: 'POST' }),
       env: { DB: d1, MEDIA_BUCKET: bucket },
     });
 
@@ -210,7 +211,7 @@ describe('almacén de medios openGym', () => {
     ).run('media/old', '2026-11-18T00:00:00.000Z', new Date().toISOString());
 
     const response = await onRequestPut({
-      request: new Request(`https://opengym.local/api/media/${hash}`, {
+      request: new Request(`https://radian.local/api/media/${hash}`, {
         method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: requestBody(bytes),
       }),
       env: { DB: d1, MEDIA_BUCKET: makeBucket() },
@@ -223,5 +224,59 @@ describe('almacén de medios openGym', () => {
     expect(objectBytes.has(row.objectKey)).toBe(true);
     expect(database.prepare('SELECT COUNT(*) AS count FROM gym_media_cleanup_objects WHERE object_key = ?')
       .get('media/old')).toEqual({ count: 1 });
+  });
+
+  it('rejects PUT /api/media/:hash with 409 account-mismatch when X-Radian-Account differs from the session', async () => {
+    const { database, d1 } = makeDatabase();
+    const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x05]);
+    const hash = await sha256Hex(bytes);
+
+    const response = await onRequestPut({
+      request: new Request(`https://radian.local/api/media/${hash}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg', 'X-Radian-Account': 'account-b' },
+        body: requestBody(bytes),
+      }),
+      env: { DB: d1, MEDIA_BUCKET: makeBucket() },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'signed in as another account now', code: 'account-mismatch' });
+    expect(objectBytes.size).toBe(0);
+    expect(database.prepare('SELECT COUNT(*) AS count FROM gym_media_objects').get()).toEqual({ count: 0 });
+  });
+
+  it('rejects POST /api/media/missing with 409 account-mismatch when X-Radian-Account differs from the session', async () => {
+    const { d1 } = makeDatabase();
+    const hash = 'a'.repeat(64);
+
+    const response = await missingMedia({
+      request: new Request('https://radian.local/api/media/missing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Radian-Account': 'account-b' },
+        body: JSON.stringify({ hashes: [hash] }),
+      }),
+      env: { DB: d1, MEDIA_BUCKET: makeBucket() },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'signed in as another account now', code: 'account-mismatch' });
+  });
+
+  it('accepts PUT /api/media/:hash when X-Radian-Account matches the authenticated session', async () => {
+    const { d1 } = makeDatabase();
+    const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x06]);
+    const hash = await sha256Hex(bytes);
+
+    const response = await onRequestPut({
+      request: new Request(`https://radian.local/api/media/${hash}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg', 'X-Radian-Account': 'account-a' },
+        body: requestBody(bytes),
+      }),
+      env: { DB: d1, MEDIA_BUCKET: makeBucket() },
+    });
+
+    expect(response.status).toBe(200);
   });
 });

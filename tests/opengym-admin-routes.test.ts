@@ -10,7 +10,7 @@ import { onRequestPost as deleteUser } from '../functions/api/admin/user/delete'
 import { onRequestGet as getAudit } from '../functions/api/admin/audit';
 import { onRequestPost as clearAudit } from '../functions/api/admin/audit/clear';
 import { onRequestPost as registerPassword } from '../functions/api/register/password';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];
 const makeDatabase = () => {
