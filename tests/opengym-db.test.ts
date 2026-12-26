@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readGymState, writeGymChanges, writeGymState } from '../functions/lib/db/radian/state';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const openDatabase = openTestDatabase;
 

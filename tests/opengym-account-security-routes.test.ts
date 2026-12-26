@@ -7,7 +7,7 @@ import { onRequestGet as getPasswordState, onRequestPost as setPassword } from '
 import { onRequestPost as setEmail } from '../functions/api/account/email';
 import { onRequestPost as issuePasswordReset } from '../functions/api/admin/user/password-reset';
 import { onRequestPost as redeemPasswordReset } from '../functions/api/login/password-reset';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];
 const makeDatabase = () => {

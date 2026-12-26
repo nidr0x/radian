@@ -14,6 +14,10 @@ const boundedJson = async (request: Request): Promise<Record<string, unknown> | 
 export const onRequestPost = async (context: MediaContext): Promise<Response> => {
   const authenticated = await getAuthenticatedContext(context);
   if (authenticated instanceof Response) return authenticated;
+  const wantAccount = context.request.headers.get('X-Radian-Account');
+  if (wantAccount && wantAccount !== String(authenticated.user.id)) {
+    return json({ error: 'signed in as another account now', code: 'account-mismatch' }, 409);
+  }
   const limited = await enforceAuthRateLimit(context, 'media-missing', authenticated.user.id);
   if (limited) return limited;
   if (!context.env.MEDIA_BUCKET) return json({ error: 'media_unavailable' }, 503);

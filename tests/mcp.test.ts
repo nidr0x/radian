@@ -5,7 +5,7 @@ import { onRequestGet as onProtectedResourceGet } from '../functions/.well-known
 import { hasMcpScope, isAllowedRedirectUri, normalizeScope } from '../functions/lib/mcpAuth';
 import { requestFingerprint } from '../functions/lib/mcpReceipts';
 import type { SyncContext } from '../functions/types';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const context = (request: Request, env: SyncContext['env'] = {}): SyncContext => ({ request, env });
 

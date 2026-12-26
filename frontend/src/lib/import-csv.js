@@ -19,7 +19,7 @@
 // building a DOM.
 
 import { EXDB, EXIDX, canonicalExId, isCardio as isCardioEx } from './exercises.js'
-import { isWarmupRow } from './workout-model.js'
+import { isWarmupRow, completedVolumeOf, syncSideAggregate } from './workout-model.js'
 import { HEVY_TITLE_MAP } from './hevy-id-map.js'
 import { clampIncline, inclineFrom } from './incline.js'
 
@@ -71,13 +71,15 @@ const norm = h => h.toLowerCase().replace(/#/g, ' no ').replace(/[^a-z0-9]+/g, '
 // header text -> the field we care about. Specific names first; first match wins.
 const COLUMNS = [
   ['exercise', ['exercise', 'exercise name', 'exercise title']],
+  // Our own export's catalogue id, which makes a re-import lossless (lib/export-csv.js).
+  ['exerciseId', ['exercise id']],
   ['date', ['date', 'workout date']],
   ['startTime', ['start time', 'start date']],
   ['endTime', ['end time']],
   ['workoutNo', ['workout no']],
   ['workoutName', ['workout name', 'title', 'workout']],
   ['setIndex', ['set order', 'set index']],
-  ['category', ['category', 'body part', 'muscle group']],
+  ['category', ['category', 'body part', 'muscle group', 'muscle']],
   ['weightKg', ['weight kg']],
   ['weightLb', ['weight lbs', 'weight lb']],
   ['weight', ['weight']],
@@ -93,11 +95,14 @@ const COLUMNS = [
   ['distanceUnit', ['distance unit']],
   // gravl writes a treadmill's grade per set; "Incline (%)" normalises to the same name.
   ['incline', ['incline', 'incline percent']],
-  ['seconds', ['seconds', 'duration seconds', 'set duration sec']],
+  ['seconds', ['seconds', 'duration seconds', 'set duration sec', 'duration s']],
   ['time', ['time', 'duration']],
   // Strong's current export: the whole workout's length, in seconds, on every row.
   ['durationSec', ['duration sec', 'duration secs']],
   ['setType', ['set type']],
+  // The set's number and, for a set logged per side, which side the row is (our own export).
+  ['setNo', ['set', 'set order', 'set index']],
+  ['side', ['side']],
   // Hevy numbers the supersets of a workout; rows sharing a number were done as one.
   ['superset', ['superset id']],
   // The session's note, before the per-set one: Strong writes both, "Notes" first, and a
@@ -121,6 +126,8 @@ function mapHeader(header) {
 /** Name of the app a header looks like — shown back to the user so they can sanity-check. */
 export function detectSource(header) {
   const h = header.map(norm)
+  if (h.includes('exercise id') && h.includes('set type')) return 'Radian'
+  if (h.includes('exercise') && h.includes('est 1rm kg')) return 'GymMane'
   if (h.includes('exercise title') && h.includes('set index')) return 'Hevy'
   if (h.includes('exercise name') && h.includes('set order')) return 'Strong'
   if (h.includes('exercise') && h.includes('kind')) return 'FitNotes (iOS)'
@@ -330,6 +337,9 @@ const CATEGORY_BP = Object.assign(Object.create(null), {
   calves: 'lower legs', abs: 'waist', core: 'waist', obliques: 'waist',
   arms: 'upper arms', biceps: 'upper arms', triceps: 'upper arms', forearms: 'lower arms',
   cardio: 'cardio', 'full body': 'upper legs', olympic: 'upper legs', neck: 'neck',
+  // The catalogue's own body parts, as our export writes them.
+  'upper legs': 'upper legs', 'lower legs': 'lower legs', 'upper arms': 'upper arms',
+  'lower arms': 'lower arms', waist: 'waist',
 })
 
 /* ----------------------------------------------------------- conversion --- */
@@ -488,6 +498,10 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
   if (rows.length < 2) return { error: 'empty' }
   const map = mapHeader(rows[0])
   const source = detectSource(rows[0])
+  // Our own export (lib/export-csv.js) says more than the others: the catalogue id, which side of
+  // a per-side set a row is, a drop-set's drops as rows of their own. Read that way only when the
+  // header says it is ours.
+  const own = source === 'Radian'
   const dateCol = map.date !== undefined ? 'date' : map.startTime !== undefined ? 'startTime' : null
   if (!dateCol || map.exercise === undefined) return { error: 'unrecognised' }
   // Strong's Duration is how long the whole workout took ("1h 5m", "52m"), written on every
@@ -510,13 +524,22 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
   let sets = 0, skipped = 0, matched = 0, warmups = 0, rpeSets = 0, rirSets = 0
   let sawLb = false, sawKg = false
 
-  const cell = (r, f) => (map[f] === undefined ? '' : String(r[map[f]] ?? '').trim())
+  // The export puts an apostrophe in front of a name a spreadsheet would run as a formula.
+  const cell = (r, f) => {
+    const v = map[f] === undefined ? '' : String(r[map[f]] ?? '').trim()
+    return own && /^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v
+  }
 
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i]
     const name = cell(r, 'exercise')
-    const when = parseWhen(cell(r, dateCol))
+    let when = parseWhen(cell(r, dateCol))
     if (!name || !when) { skipped++; continue }
+    // Ours writes the day and the start apart, so a session that ran past midnight keeps its day.
+    if (own && map.startTime !== undefined) {
+      const st = parseWhen(cell(r, 'startTime'))
+      if (st && st.t != null) when = { d: when.d, t: st.t }
+    }
 
     // explicit kg/lb columns beat a generic column plus a unit column
     let w = 0, rowUnit = ''
@@ -533,7 +556,8 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
     const reps = Math.round(num(cell(r, 'reps')))
     const secs = num(cell(r, 'seconds'))
     const setNote = cell(r, 'note')
-    const mins = secs > 0 ? Math.round(secs / 60 * 10) / 10 : toMinutes(cell(r, 'time'))
+    // Ours keeps cardio minutes to hundredths, the way the app stores them.
+    const mins = secs > 0 ? Math.round(secs / 60 * (own ? 100 : 10)) / (own ? 100 : 10) : toMinutes(cell(r, 'time'))
     const km = map.distanceKm !== undefined && cell(r, 'distanceKm')
       ? num(cell(r, 'distanceKm'))
       : map.distanceM !== undefined && cell(r, 'distanceM')
@@ -547,14 +571,23 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
     const warmup = /warm/i.test(cell(r, 'setType'))
     if (warmup) warmups++
 
-    const key = keyOf(name)
+    // Our own file names the exercise by id: a catalogue id is taken as it is, and a custom one
+    // keeps its id too, so the same exercise on another device is the same exercise. Never a key
+    // of Object.prototype ("constructor" would find a function in every index).
+    const rawId = own ? cell(r, 'exerciseId') : ''
+    const fileId = /^[A-Za-z0-9][\w.-]{0,63}$/.test(rawId) && !(rawId in Object.prototype) ? rawId : ''
+    const key = fileId ? 'id:' + fileId : keyOf(name)
     let id = resolved.get(key)
     if (id === undefined) {
-      const own = priorCustom(customEx, importId('im', source + '|' + name.toLowerCase()), name)
-      if (own) prior.set(key, own)
-      // Hevy CSV: prefer the generated English-title map (same table as the API import).
-      // Localized titles still fall through to the word-bag matcher.
-      id = own ? own.id : canonicalExId((source === 'Hevy' ? matchHevyTitle(name) : null) || matchExercise(name))
+      if (fileId && Object.hasOwn(EXIDX, fileId)) id = canonicalExId(fileId)
+      else {
+        const mine = priorCustom(customEx, fileId || importId('im', source + '|' + name.toLowerCase()), name)
+        if (mine) prior.set(key, mine)
+        // Hevy CSV: prefer the generated English-title map (same table as the API import).
+        // Localized titles still fall through to the word-bag matcher. A custom exercise of ours
+        // stays custom: it was not in the catalogue on purpose.
+        id = mine ? mine.id : fileId ? null : canonicalExId((source === 'Hevy' ? matchHevyTitle(name) : null) || matchExercise(name))
+      }
       resolved.set(key, id)
     }
     if (id) matched++
@@ -562,7 +595,7 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
       let c = created.get(key)
       if (!c) {
         c = {
-          id: importId('im', source + '|' + name.toLowerCase()), n: name.toLowerCase(), custom: true, eq: 'custom', tg: '', desc: '',
+          id: fileId || importId('im', source + '|' + name.toLowerCase()), n: own ? name : name.toLowerCase(), custom: true, eq: 'custom', tg: '', desc: '',
           bp: CATEGORY_BP[cell(r, 'category').toLowerCase()] || (km ? 'cardio' : null)
             // Seconds with nothing else is a hold when the name says what it is (a plank is
             // core work); a name that says nothing keeps being read as cardio, as before.
@@ -582,14 +615,16 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
     // loose match ("Walking" → walking lunge) would turn a walk into a hold.
     const nameBp = bpFromName(name.toLowerCase())
     const exCardio = isCardioEx(id) || (created.get(key) || prior.get(key))?.bp === 'cardio' || nameBp === 'cardio'
-    const timed = secs > 0 && !km && !reps && !exCardio && (source === 'Strong' || !!nameBp)
-    const isCardio = !timed && (km > 0 || mins > 0) && !reps
+    // Ours says it outright: a cardio row always has a distance, "0" included, a timed one none.
+    const ownCardio = own && cell(r, 'distanceKm') !== ''
+    const timed = own ? secs > 0 && !reps && !ownCardio : secs > 0 && !km && !reps && !exCardio && (source === 'Strong' || !!nameBp)
+    const isCardio = own ? ownCardio && !timed : !timed && (km > 0 || mins > 0) && !reps
     // `u` carries the row's own unit into the conversion pass below and is dropped there —
     // it never reaches the stored set.
     const set = timed
       ? { sec: Math.round(secs), w, done: true, u: rowUnit, ...(warmup ? { phase: 'warmup' } : {}) }
       : isCardio
-        ? { min: mins || 0, speed: mins > 0 ? Math.round(km / (mins / 60) * 10) / 10 : 0, ...inclineFrom({ incline: clampIncline(num(cell(r, 'incline'))) }), done: true, ...(warmup ? { phase: 'warmup' } : {}) }
+        ? { min: mins || 0, speed: mins > 0 ? Math.round(km / (mins / 60) * (own ? 100 : 10)) / (own ? 100 : 10) : 0, ...inclineFrom({ incline: clampIncline(num(cell(r, 'incline'))) }), done: true, ...(warmup ? { phase: 'warmup' } : {}) }
         : { w, r: reps || 0, done: true, u: rowUnit, ...(warmup ? { phase: 'warmup' } : {}) }
     // A "failure" set type (Hevy's CSV writes one) is the app's set taken to failure; not on
     // cardio, which has no effort to read it as.
@@ -606,8 +641,9 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
 
     // Strong and Hevy write the workout's start on every row, so two sessions on one day are
     // told apart by it (and by the name) and stay two workouts (#505). FitNotes has no times, and
-    // a generic file may stamp each set with its own, so everything else stays one per day.
-    const sessionKey = (source === 'Strong' || source === 'Hevy') && when.t != null
+    // a generic file may stamp each set with its own, so everything else stays one per day. Ours
+    // writes the start on every row the way those two do.
+    const sessionKey = (source === 'Strong' || source === 'Hevy' || own) && when.t != null
       ? when.d + '|' + when.t + '|' + (cell(r, 'workoutName') || '')
       : when.d
     let day = byDate.get(sessionKey)
@@ -644,7 +680,30 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
       day.blocks.set(blockKey, block)
     }
     if (setIndex != null) block.lastSetIndex = setIndex
-    block.sets.push(set)
+    const prev = block.sets[block.sets.length - 1]
+    const side = own ? cell(r, 'side').toUpperCase() : ''
+    const setNo = cell(r, 'setNo')
+    // A drop is a row of its own in our file, under the set it belongs to (and its side).
+    if (own && /^drop$/i.test(cell(r, 'setType')) && prev && !isCardio && !timed) {
+      const into = (side === 'L' || side === 'R') && prev.sides ? prev.sides[side] : prev
+      into.type = 'dropset'
+      into.drops = [...(into.drops || []), { w, r: reps || 0 }]
+      continue
+    }
+    if (own && (side === 'L' || side === 'R') && !isCardio && !timed) {
+      const half = { w, r: reps || 0, done: true, ...(set.rir != null ? { rir: set.rir } : {}), ...(set.rpe != null ? { rpe: set.rpe } : {}) }
+      // The other side of the set the previous row started: same set number, side not yet filled.
+      if (prev && prev._sides && prev._no === setNo && !prev._sides.includes(side)) {
+        prev.sides[side] = half
+        prev._sides.push(side)
+        continue
+      }
+      const row = { done: true, u: rowUnit, sides: { L: { w: 0, r: 0, done: false }, R: { w: 0, r: 0, done: false } }, _no: setNo, _sides: [side] }
+      row.sides[side] = half
+      if (set.phase) row.phase = set.phase
+      if (set.failure) row.failure = true
+      block.sets.push(row)
+    } else block.sets.push(set)
     // A note written against a set belongs to this occurrence; duplicate per-set copies are
     // collapsed while distinct cues stay attached to their respective repeated blocks.
     if (setNote) {
@@ -677,7 +736,17 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
   const workouts = days.map(day => {
     const d = day.d
     const entries = day.entries.map(block => {
-      const conv2 = block.sets.map(({ u, ...s }) => (s.w !== undefined ? { ...s, w: convRow({ ...s, u }) } : s))
+      // Drops and sides are in the row's unit too. Per-side rows get their summary from the sides.
+      const conv2 = block.sets.map(({ u, _no, _sides, ...s }) => {
+        if (s.w === undefined && !s.sides) return s
+        const c = x => convRow({ w: x, u })
+        const drops = d => (Array.isArray(d) ? { drops: d.map(x => ({ ...x, w: c(x.w) })) } : {})
+        if (s.sides) {
+          const side = x => ({ ...x, w: c(x.w), ...drops(x.drops) })
+          return syncSideAggregate({ ...s, sides: { L: side(s.sides.L), R: side(s.sides.R) } })
+        }
+        return { ...s, w: c(s.w), ...drops(s.drops) }
+      })
       const mx = Math.max(0, ...conv2.filter(s => !isWarmupRow(s)).map(s => s.w || 0))
       const note = block.notes.join(' · ').slice(0, 280)
       return { id: block.id, sets: conv2, topW: mx || null, ...(block.sg ? { sg: block.sg } : {}), ...(note ? { note } : {}) }
@@ -689,7 +758,7 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
     const start = base + (day.start ?? 18 * 3600000)
     const end = day.end != null ? base + day.end : start
     const identity = `${d}|${start}|${String(day.name || '').trim().toLowerCase()}`
-    const dateOnly = !((source === 'Strong' || source === 'Hevy') && day.start != null)
+    const dateOnly = !((source === 'Strong' || source === 'Hevy' || own) && day.start != null)
     const w = {
       id: importId('iw', JSON.stringify([source, identity, entries.map(e => [e.id, e.sets])])), importKey: `${source}|${identity}`, importDateOnly: dateOnly, d, start, end: end > start ? end : start,
       routineId: null, name: day.name || 'Imported', entries, prs: [],
@@ -697,7 +766,8 @@ export function parseWorkoutCSV(text, { unit = 'kg', customEx = [] } = {}) {
     }
     // Work sets only, like `workoutVolume` for a workout finished in the app: warm-ups are
     // promised to stay out of the volume, and this number is stored with the workout for good.
-    w.vol = entries.reduce((a, e) => a + e.sets.reduce((b, s) => b + (isWarmupRow(s) ? 0 : (s.w || 0) * (s.r || 0)), 0), 0)
+    // completedVolumeOf counts a drop-set's drops and each side of a per-side set at its own load.
+    w.vol = entries.reduce((a, e) => a + e.sets.reduce((b, s) => b + (isWarmupRow(s) ? 0 : completedVolumeOf(s)), 0), 0)
     return w
   })
 

@@ -12,7 +12,7 @@ import { onRequestPost as clearAudit } from '../functions/api/admin/audit/clear'
 import { onRequestGet as getAdminHealth } from '../functions/api/admin/health';
 import { onRequestPost as registerPassword } from '../functions/api/register/password';
 import { writeGymState } from '../functions/lib/db/radian/state';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];
 const makeDatabase = () => {

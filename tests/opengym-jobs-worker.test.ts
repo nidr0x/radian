@@ -4,7 +4,7 @@ import { dispatchDueJobs, processJobMessage, pushMessage } from '../functions/li
 import type { JobWorkerEnvironment, QueueMessageLike } from '../functions/lib/radian-api/jobs-worker';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../functions/types';
 import type { sendWebPush } from '../functions/lib/radian-api/webpush';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 interface MemoryJob {
   jobId: string;

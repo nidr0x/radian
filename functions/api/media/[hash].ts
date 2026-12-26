@@ -42,6 +42,10 @@ export const onRequestPut = async (context: MediaContext): Promise<Response> => 
   if (!validHash(id)) return json({ error: 'invalid_media_id' }, 400);
   const authenticated = await getAuthenticatedContext(context);
   if (authenticated instanceof Response) return authenticated;
+  const wantAccount = context.request.headers.get('X-Radian-Account');
+  if (wantAccount && wantAccount !== String(authenticated.user.id)) {
+    return json({ error: 'signed in as another account now', code: 'account-mismatch' }, 409);
+  }
   const limited = await enforceAuthRateLimit(context, 'media-put', authenticated.user.id);
   if (limited) return limited;
   const bucket = context.env.MEDIA_BUCKET;

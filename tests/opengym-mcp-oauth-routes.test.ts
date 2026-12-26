@@ -9,7 +9,7 @@ import { onRequestPost as registerClient } from '../functions/api/mcp/register';
 import { onRequestGet as authorizeGet, onRequestPost as authorizePost } from '../functions/api/mcp/authorize';
 import { onRequestPost as exchangeToken } from '../functions/api/mcp/token';
 import { onRequestPost as mcpPost } from '../functions/api/mcp';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const origin = 'http://localhost';
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];

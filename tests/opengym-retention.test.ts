@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanupExpiredOperationalRecords } from '../functions/lib/radian-api/retention-cleanup';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 describe('retención de registros operativos', () => {
   it('purga por lotes, conserva claves dentro de su ventana y no toca trabajos activos', async () => {

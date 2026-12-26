@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { enforceAuthRateLimit } from '../functions/lib/auth';
 import type { SyncContext } from '../functions/types';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];
 const makeDatabase = () => {

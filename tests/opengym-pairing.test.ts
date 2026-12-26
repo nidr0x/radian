@@ -5,7 +5,7 @@ import { onRequestPut as putPairMedia } from '../functions/api/pair/v2/media';
 import { revokePair, sha256Hex } from '../functions/lib/pairing/v2';
 import type { D1DatabaseLike } from '../functions/types';
 import radianJobs from '../workers/radian-jobs';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const databases: Array<ReturnType<typeof openTestDatabase>> = [];
 const makeDatabase = () => {

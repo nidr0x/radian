@@ -4,7 +4,7 @@ import { readGymState, writeGymState } from '../functions/lib/db/radian/state';
 import { onRadianMcpPost } from '../functions/lib/radian-api/mcp';
 import { mergeStates } from '../frontend/src/lib/sync-merge.js';
 import type { D1DatabaseLike } from '../functions/types';
-import { openTestDatabase } from './support/opengym-d1';
+import { openTestDatabase } from './support/radian-d1';
 
 const mocks = vi.hoisted(() => ({ authenticate: vi.fn(), rateLimit: vi.fn() }));
 vi.mock('../functions/lib/mcpAuth', () => ({
