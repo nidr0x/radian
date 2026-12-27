@@ -24,17 +24,19 @@ vi.mock('../functions/lib/radian-api/jobs', () => ({ enqueueDurableJob: mocks.en
 import { onRequestPost as startCoachPlan } from '../functions/api/coach/plan';
 import { onRequestGet as getCoachStatus } from '../functions/api/coach/status';
 
+const defaultPrepare = (sql: string): D1PreparedStatementLike => {
+  let values: unknown[] = [];
+  return {
+    bind(...next: unknown[]) { values = next; return this; },
+    first: async <T>() => (sql.includes('COUNT(*)') ? { used: 0 } : null) as T | null,
+    all: async <T>() => ({ results: [] as T[] }),
+    run: async () => ({ success: true, meta: { changes: 1 } }),
+    get values() { return values; },
+  };
+};
+
 const database = {
-  prepare: vi.fn<(sql: string) => D1PreparedStatementLike>((sql: string) => {
-    let values: unknown[] = [];
-    return {
-      bind(...next: unknown[]) { values = next; return this; },
-      first: async <T>() => (sql.includes('COUNT(*)') ? { used: 0 } : null) as T | null,
-      all: async <T>() => ({ results: [] as T[] }),
-      run: async () => ({ success: true, meta: { changes: 1 } }),
-      get values() { return values; },
-    };
-  }),
+  prepare: vi.fn<(sql: string) => D1PreparedStatementLike>(defaultPrepare),
   batch: vi.fn<(statements: D1PreparedStatementLike[]) => Promise<D1ResultLike[]>>(async () => []),
 };
 
@@ -53,6 +55,7 @@ const context = (body: unknown): CoachApiContext => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  database.prepare.mockImplementation(defaultPrepare);
   mocks.getAuthenticatedContext.mockImplementation(async (ctx: CoachApiContext) => ({
     ...ctx, env: { ...ctx.env, DB: database }, user: { id: 'account-a', displayName: 'Ana', createdAt: '2026-10-26' },
   }));

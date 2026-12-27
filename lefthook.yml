@@ -1,0 +1,13 @@
+pre-commit:
+  parallel: true
+  commands:
+    eslint:
+      glob: "{api,scripts,src,functions,workers,tests,frontend/src,frontend/scripts}/**/*.{js,jsx,mjs,ts}"
+      run: npx eslint {staged_files}
+    diff-check:
+      run: git diff --cached --check
+
+pre-push:
+  commands:
+    ci-changed:
+      run: npm run ci:changed
