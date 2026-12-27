@@ -12,49 +12,97 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
     name: Validate PWA and Pages Functions
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          filter: blob:none
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
 
-      - name: Install root dependencies
-        run: npm ci
-
-      - name: Install PWA dependencies
-        run: npm ci --prefix frontend
-
-      - name: Lint and type-check Functions
+      - name: Detect affected scope
+        id: scope
         run: |
-          npm run lint
-          npm run lint:functions
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/ci.mjs --github-outputs --base HEAD^1
+          else
+            node scripts/ci.mjs --github-outputs
+          fi
 
-      - name: Check backend contracts
-        run: npm test
+      - name: Restore npm cache
+        id: cache-npm
+        if: steps.scope.outputs.run_backend == 'true' || steps.scope.outputs.run_frontend == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'frontend/package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-${{ runner.arch }}-node24-
 
-      - name: Check PWA and build
+      - name: Restore TypeScript build info
+        id: cache-tsbuildinfo
+        if: steps.scope.outputs.run_backend == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: tsconfig.functions.tsbuildinfo
+          key: tsbuildinfo-${{ runner.os }}-node24-${{ hashFiles('tsconfig.functions.json', 'package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            tsbuildinfo-${{ runner.os }}-node24-${{ hashFiles('tsconfig.functions.json', 'package-lock.json') }}-
+            tsbuildinfo-${{ runner.os }}-node24-
+
+      - name: Install dependencies
+        if: steps.scope.outputs.run_backend == 'true' || steps.scope.outputs.run_frontend == 'true'
         run: |
-          npm --prefix frontend test -- --reporter=dot
-          npm run build
-          node frontend/scripts/bundle-size.mjs --out /tmp/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+          pids=()
+          if [ "${{ steps.scope.outputs.run_backend }}" = "true" ] || [ "${{ steps.scope.outputs.run_frontend }}" = "true" ]; then
+            npm ci --prefer-offline --no-audit --no-fund &
+            pids+=($!)
+          fi
+          if [ "${{ steps.scope.outputs.run_frontend }}" = "true" ]; then
+            npm ci --prefix frontend --prefer-offline --no-audit --no-fund &
+            pids+=($!)
+          fi
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || status=$?
+          done
+          exit "$status"
 
-      - name: Build Pages Functions and Jobs Worker
+      - name: Run CI checks
         run: |
-          npm run build:functions
-          npm run build:jobs
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/ci.mjs --changed HEAD^1
+          else
+            node scripts/ci.mjs
+          fi
 
-      - name: Check diff formatting
-        run: git diff --check
+      - name: Report PWA bundle size
+        if: steps.scope.outputs.run_frontend == 'true'
+        run: node frontend/scripts/bundle-size.mjs --out /tmp/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save npm cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache-npm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.npm
+          key: ${{ steps.cache-npm.outputs.cache-primary-key }}
+
+      - name: Save TypeScript build info
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache-tsbuildinfo.outputs.cache-hit != 'true' && hashFiles('tsconfig.functions.tsbuildinfo') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: tsconfig.functions.tsbuildinfo
+          key: ${{ steps.cache-tsbuildinfo.outputs.cache-primary-key }}

@@ -45,6 +45,20 @@ The Vite server proxies `/api` to `API_TARGET`, which defaults to `http://127.0.
 
 ## Checks
 
+Run the full CI suite in parallel with:
+
+```sh
+npm run ci
+```
+
+Run only checks affected by local changes (falling back to the full suite for shared config, lockfiles, runtime code, or workflows):
+
+```sh
+npm run ci:changed
+```
+
+Individual commands:
+
 ```sh
 npm test
 npm --prefix frontend test
@@ -53,6 +67,8 @@ npm run lint:functions
 npm run build:functions
 npm run build:jobs
 ```
+
+Optional local Git hooks are configured in `lefthook.yml`. If you have `lefthook` installed, enable them with `lefthook install`.
 
 ## Deploy to Cloudflare Pages
 

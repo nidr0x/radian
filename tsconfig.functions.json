@@ -11,6 +11,8 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "isolatedModules": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.functions.tsbuildinfo",
     "noEmit": true
   },
   "include": ["functions", "workers"]

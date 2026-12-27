@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:pwa": "npm --prefix frontend test",
     "build:functions": "wrangler pages functions build functions",
-    "build:jobs": "wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir .wrangler/dist-jobs"
+    "build:jobs": "wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir .wrangler/dist-jobs",
+    "ci": "node scripts/ci.mjs",
+    "ci:changed": "node scripts/ci.mjs --changed"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.0.0"
