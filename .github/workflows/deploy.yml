@@ -45,7 +45,7 @@ jobs:
       - name: Restore npm cache
         id: cache-npm
         if: steps.scope.outputs.run_backend == 'true' || steps.scope.outputs.run_frontend == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'frontend/package-lock.json') }}
@@ -55,7 +55,7 @@ jobs:
       - name: Restore TypeScript build info
         id: cache-tsbuildinfo
         if: steps.scope.outputs.run_backend == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: tsconfig.functions.tsbuildinfo
           key: tsbuildinfo-${{ runner.os }}-node24-${{ hashFiles('tsconfig.functions.json', 'package-lock.json') }}-${{ github.sha }}
@@ -95,14 +95,14 @@ jobs:
 
       - name: Save npm cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache-npm.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.npm
           key: ${{ steps.cache-npm.outputs.cache-primary-key }}
 
       - name: Save TypeScript build info
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache-tsbuildinfo.outputs.cache-hit != 'true' && hashFiles('tsconfig.functions.tsbuildinfo') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: tsconfig.functions.tsbuildinfo
           key: ${{ steps.cache-tsbuildinfo.outputs.cache-primary-key }}
