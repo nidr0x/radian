@@ -1,4 +1,7 @@
 import { inspectMp4, inspectWebm, sniffKind } from '../../../frontend/src/lib/media-sniff.js';
+import type { R2BucketLike, R2ObjectLike } from '../../types';
+
+export type { R2BucketLike, R2ObjectLike };
 
 export const MEDIA_MIME_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif',
@@ -12,20 +15,6 @@ export interface MediaLimits {
   videoMB: number;
   videoSec: number;
   quotaMB: number;
-}
-
-export interface R2ObjectLike {
-  body: ReadableStream<Uint8Array>;
-  size: number;
-  httpMetadata?: { contentType?: string };
-  httpEtag?: string;
-}
-
-export interface R2BucketLike {
-  get(key: string): Promise<R2ObjectLike | null>;
-  head(key: string): Promise<{ size: number } | null>;
-  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
-  delete(key: string): Promise<void>;
 }
 
 export interface MediaEnvironment {

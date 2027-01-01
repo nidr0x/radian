@@ -1,11 +1,9 @@
 import { randomId } from '../auth';
-import type { D1DatabaseLike } from '../../types';
+import type { D1DatabaseLike, JobQueueLike } from '../../types';
+
+export type { JobQueueLike };
 
 export type DurableJobType = 'coach' | 'push' | 'rest_timer';
-
-export interface JobQueueLike {
-  send(message: { jobId: string }, options?: { delaySeconds: number }): Promise<unknown>;
-}
 
 export interface EnqueueJobInput {
   accountId: string;
