@@ -256,7 +256,7 @@ export const readPairSnapshot = async (context: PairContext, row: PairRow): Prom
   if (!row.r2ObjectKey || !context.env.PAIR_OBJECTS) return json({ error: 'pair_snapshot_missing' }, 503);
   const object = await context.env.PAIR_OBJECTS.get(row.r2ObjectKey);
   if (!object) return json({ error: 'pair_snapshot_missing' }, 503);
-  object.writeHttpMetadata(headers);
+  object.writeHttpMetadata?.(headers);
   headers.set('Cache-Control', 'private, no-store');
   headers.set('X-Pair-SHA256', row.ciphertextSha256 ?? '');
   headers.set('X-Pair-Revision', String(row.revision));
@@ -384,7 +384,7 @@ export const readPairMedia = async (context: PairContext, pairId: string, object
   if (!object) return json({ error: 'pair_media_missing' }, 503);
   const headers = new Headers({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/octet-stream',
     'X-Pair-SHA256': row.ciphertextSha256, 'Content-Length': String(row.ciphertextBytes) });
-  object.writeHttpMetadata(headers);
+  object.writeHttpMetadata?.(headers);
   headers.set('Cache-Control', 'private, no-store');
   headers.set('X-Pair-SHA256', row.ciphertextSha256);
   headers.set('X-Pair-Media-Revision', String(row.createdRevision));
