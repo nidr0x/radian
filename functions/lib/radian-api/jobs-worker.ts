@@ -238,6 +238,7 @@ export const processJobMessage = async (
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(jobId)) { message.ack(); return; }
   const database = env.DB;
   if (env.JOB_DLQ_QUEUE && queueName === env.JOB_DLQ_QUEUE) {
+    console.error('Job moved to DLQ', { jobId, queue: queueName });
     await database.prepare(
       `UPDATE gym_durable_jobs SET status = 'failed',
           result_json = CASE WHEN job_type = 'coach'

@@ -48,7 +48,7 @@ describe('classifyChangedFiles', () => {
       'wrangler.jobs.jsonc',
       '.github/workflows/deploy.yml',
       'scripts/ci.mjs',
-      'tests/support/opengym-d1.ts',
+      'tests/support/radian-d1.ts',
       'tests/fixtures/opengym/radian-backup.json',
     ]
 
@@ -82,7 +82,7 @@ describe('buildTasks', () => {
 
   it('runs build:jobs on backend-only changes and omits frontend checks', () => {
     const names = buildTasks({ runBackend: true, runFrontend: false }).map((task) => task.name)
-    assert.deepEqual(names, ['lint', 'lint:functions', 'test', 'build:functions', 'build:jobs', 'diff-check'])
+    assert.deepEqual(names, ['lint', 'lint:functions', 'test', 'test:ci-script', 'build:functions', 'build:jobs', 'diff-check'])
   })
 })
 
@@ -90,8 +90,8 @@ describe('runTasks', () => {
   it('runs selected tasks in parallel and returns ok=true when all pass', async () => {
     const summary = await runTasks(
       [
-        { name: 'sleep-a', command: process.execPath, args: ['-e', 'setTimeout(() => console.log("a"), 120)'] },
-        { name: 'sleep-b', command: process.execPath, args: ['-e', 'setTimeout(() => console.log("b"), 120)'] },
+        { name: 'sleep-a', command: process.execPath, args: ['-e', 'setTimeout(() => console.log("a"), 250)'] },
+        { name: 'sleep-b', command: process.execPath, args: ['-e', 'setTimeout(() => console.log("b"), 250)'] },
       ],
       { silent: true },
     )
@@ -99,7 +99,8 @@ describe('runTasks', () => {
     assert.equal(summary.ok, true)
     assert.equal(summary.results.length, 2)
     assert.ok(summary.results.every((result) => result.ok))
-    assert.ok(summary.totalMs < 230, `Expected parallel execution, got ${summary.totalMs}ms`)
+    const serialMs = summary.results.reduce((sum, result) => sum + result.durationMs, 0)
+    assert.ok(summary.totalMs < serialMs * 0.85, `Expected parallel execution, got ${summary.totalMs}ms vs serial ${serialMs}ms`)
   })
 
   it('reports ok=false and non-zero exit code when any task fails', async () => {

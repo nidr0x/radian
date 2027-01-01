@@ -89,9 +89,34 @@ jobs:
             node scripts/ci.mjs
           fi
 
+      - name: Restore bundle size baseline
+        id: cache-bundle-size
+        if: steps.scope.outputs.run_frontend == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/bundle-size-base.json
+          key: bundle-size-master-${{ github.sha }}
+          restore-keys: |
+            bundle-size-master-
+
       - name: Report PWA bundle size
         if: steps.scope.outputs.run_frontend == 'true'
-        run: node frontend/scripts/bundle-size.mjs --out /tmp/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          node frontend/scripts/bundle-size.mjs --out /tmp/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/bundle-size-base.json ]; then
+            node frontend/scripts/bundle-size.mjs --compare /tmp/bundle-size-base.json /tmp/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Save bundle size baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.scope.outputs.run_frontend == 'true' && steps.cache-bundle-size.outputs.cache-hit != 'true'
+        run: cp /tmp/bundle-size.json /tmp/bundle-size-base.json
+
+      - name: Upload bundle size baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.scope.outputs.run_frontend == 'true' && steps.cache-bundle-size.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/bundle-size-base.json
+          key: bundle-size-master-${{ github.sha }}
 
       - name: Save npm cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache-npm.outputs.cache-hit != 'true'

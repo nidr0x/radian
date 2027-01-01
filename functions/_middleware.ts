@@ -62,6 +62,8 @@ export const onRequest = async (context: MiddlewareContext): Promise<Response> =
     console.error('Unhandled Pages Function error', {
       path: new URL(context.request.url).pathname,
       error: error instanceof Error ? error.name : 'unknown',
+      message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+      stack: error instanceof Error && error.stack ? error.stack.slice(0, 1000) : undefined,
       requestId,
     });
     response = json({ error: 'internal_error', message: 'No se ha podido completar la solicitud.', requestId }, 500);

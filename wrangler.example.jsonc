@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "radian",
+  "compatibility_date": "2026-10-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "pages_build_output_dir": "frontend/dist",
+  // Required D1 database binding. Apply SQL files from migrations/ before serving traffic.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "radian-db",
+      "database_id": "<your-d1-database-id>"
+    }
+  ],
+  // Optional R2 buckets for media uploads and encrypted device pairing objects.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "radian-media"
+    },
+    {
+      "binding": "PAIR_OBJECTS",
+      "bucket_name": "radian-pair-objects"
+    }
+  ],
+  // Optional Queue producer for background push and coach jobs (shared with wrangler.jobs.jsonc).
+  "queues": {
+    "producers": [
+      {
+        "binding": "PUSH_QUEUE",
+        "queue": "radian-jobs"
+      }
+    ]
+  },
+  // Non-secret runtime variables. Set secrets (SESSION_SECRET, VAPID_PUBLIC_KEY,
+  // VAPID_PRIVATE_KEY, VAPID_SUBJECT, etc.) with `wrangler pages secret put`.
+  "vars": {
+    "WEBAUTHN_RP_ID": "radian.example",
+    "WEBAUTHN_RP_NAME": "Radian",
+    "WEBAUTHN_ORIGIN": "https://radian.example",
+    "MCP_ORIGIN": "https://radian.example"
+    // "UMAMI_ORIGIN": "https://stats.example",
+    // "PASSWORD_LOGIN": "true",
+    // "INVITE_ONLY": "false",
+    // "FIRST_USER_ADMIN": "true"
+  }
+}

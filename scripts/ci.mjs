@@ -131,6 +131,7 @@ export function buildTasks(scope, { baseRef } = {}) {
     tasks.push(
       { name: 'lint:functions', command: npmCmd, args: ['run', 'lint:functions'] },
       { name: 'test', command: npmCmd, args: ['test'] },
+      { name: 'test:ci-script', command: process.execPath, args: ['--test', 'tests/ci-script.test.mjs'] },
       { name: 'build:functions', command: npmCmd, args: ['run', 'build:functions'] },
       { name: 'build:jobs', command: npmCmd, args: ['run', 'build:jobs'] },
     )
