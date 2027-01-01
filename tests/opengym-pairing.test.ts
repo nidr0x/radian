@@ -140,7 +140,7 @@ describe('pairing v2', () => {
     const runScheduled = async () => {
       const pending: Promise<unknown>[] = [];
       radianJobs.scheduled(
-        { cron: '* * * * *' },
+        { cron: '0 * * * *' },
         { DB: d1, PAIR_OBJECTS: bucket } as never,
         { waitUntil: (promise) => pending.push(promise) },
       );

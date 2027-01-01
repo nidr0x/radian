@@ -52,11 +52,13 @@ describe('Pages Functions middleware', () => {
         message: 'No se ha podido completar la solicitud.',
         requestId: 'ray-err-99',
       });
-      expect(errorSpy).toHaveBeenCalledWith('Unhandled Pages Function error', {
+      expect(errorSpy).toHaveBeenCalledWith('Unhandled Pages Function error', expect.objectContaining({
         path: '/api/broken',
         error: 'TypeError',
+        message: 'boom',
+        stack: expect.any(String),
         requestId: 'ray-err-99',
-      });
+      }));
     } finally {
       errorSpy.mockRestore();
     }

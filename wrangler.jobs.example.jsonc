@@ -1,0 +1,58 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "radian-jobs",
+  "main": "workers/radian-jobs.ts",
+  "compatibility_date": "2026-10-26",
+  "compatibility_flags": ["nodejs_compat"],
+  // Two-tier cron:
+  // - "* * * * *" dispatches due push/coach jobs only.
+  // - "0 * * * *" drains R2 media/pairing cleanup and expires old D1 operational records.
+  "triggers": {
+    "crons": ["* * * * *", "0 * * * *"]
+  },
+  // Shared D1 database with the Pages project.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "radian-db",
+      "database_id": "<your-d1-database-id>"
+    }
+  ],
+  // Optional R2 buckets shared with the Pages project for scheduled cleanup.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "radian-media"
+    },
+    {
+      "binding": "PAIR_OBJECTS",
+      "bucket_name": "radian-pair-objects"
+    }
+  ],
+  // Optional Queue producer and consumer bindings.
+  "queues": {
+    "producers": [
+      {
+        "binding": "PUSH_QUEUE",
+        "queue": "radian-jobs"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "radian-jobs",
+        "max_batch_size": 10,
+        "max_retries": 5,
+        "dead_letter_queue": "radian-jobs-dlq"
+      },
+      {
+        "queue": "radian-jobs-dlq",
+        "max_batch_size": 10
+      }
+    ]
+  },
+  // Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, and coach provider keys
+  // with `wrangler secret put --config wrangler.jobs.jsonc`.
+  "vars": {
+    "JOB_DLQ_QUEUE": "radian-jobs-dlq"
+  }
+}

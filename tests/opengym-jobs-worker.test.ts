@@ -256,13 +256,70 @@ describe('consumidor durable openGym', () => {
 
       expect(pending).toHaveLength(4);
       await expect(Promise.all(pending)).resolves.toHaveLength(4);
-      expect(errorSpy).toHaveBeenCalledWith('Scheduled task failed', {
+      expect(errorSpy).toHaveBeenCalledWith('Scheduled task failed', expect.objectContaining({
         task: 'dispatchDueJobs',
+        cron: '*/5 * * * *',
+        durationMs: expect.any(Number),
         error: 'due jobs query failed',
-      });
+        stack: expect.any(String),
+      }));
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('ejecuta solo dispatchDueJobs en el cron de cada minuto', async () => {
+    const db: D1DatabaseLike = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => null,
+          all: async () => ({ results: [] }),
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        }),
+      }),
+      batch: async (statements) => statements.map(() => ({ success: true, meta: { changes: 0 } })),
+    };
+    const pending: Promise<unknown>[] = [];
+    radianJobs.scheduled(
+      { cron: '* * * * *' },
+      {
+        DB: db,
+        PUSH_QUEUE: { send: vi.fn().mockResolvedValue(undefined) },
+        MEDIA_BUCKET: { delete: vi.fn().mockResolvedValue(undefined) },
+        PAIR_OBJECTS: { delete: vi.fn().mockResolvedValue(undefined) },
+      } as unknown as Parameters<typeof radianJobs.scheduled>[1],
+      { waitUntil: (promise) => { pending.push(promise); } },
+    );
+
+    expect(pending).toHaveLength(1);
+    await expect(Promise.all(pending)).resolves.toHaveLength(1);
+  });
+
+  it('ejecuta solo tareas de mantenimiento en el cron horario', async () => {
+    const db: D1DatabaseLike = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => null,
+          all: async () => ({ results: [] }),
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        }),
+      }),
+      batch: async (statements) => statements.map(() => ({ success: true, meta: { changes: 0 } })),
+    };
+    const pending: Promise<unknown>[] = [];
+    radianJobs.scheduled(
+      { cron: '0 * * * *' },
+      {
+        DB: db,
+        PUSH_QUEUE: { send: vi.fn().mockResolvedValue(undefined) },
+        MEDIA_BUCKET: { delete: vi.fn().mockResolvedValue(undefined) },
+        PAIR_OBJECTS: { delete: vi.fn().mockResolvedValue(undefined) },
+      } as unknown as Parameters<typeof radianJobs.scheduled>[1],
+      { waitUntil: (promise) => { pending.push(promise); } },
+    );
+
+    expect(pending).toHaveLength(3);
+    await expect(Promise.all(pending)).resolves.toHaveLength(3);
   });
 
   it('localiza mensajes push para idiomas soportados con respaldo regional y en inglés', () => {

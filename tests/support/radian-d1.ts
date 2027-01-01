@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { D1DatabaseLike, D1PreparedStatementLike, D1ResultLike } from '../../functions/types';
 
@@ -61,14 +61,9 @@ class SqliteD1 implements D1DatabaseLike {
 export const openTestDatabase = (): { database: DatabaseSync; d1: D1DatabaseLike } => {
   const database = new DatabaseSync(':memory:');
   database.exec('PRAGMA foreign_keys = ON');
-  const migrations = [
-    '0001_sync_records.sql', '0002_accounts.sql', '0003_passkey_management.sql', '0004_auth_hardening.sql',
-    '0005_mcp_oauth.sql', '0006_mcp_revisions.sql', '0007_mcp_recovery_hardening.sql', '0008_mcp_receipts.sql',
-    '0009_auth_challenge_browser_binding.sql', '0010_mcp_disabled_account_tokens.sql', '0011_sync_storage_quota.sql',
-    '0012_opengym_core.sql', '0013_opengym_sync_media.sql', '0014_opengym_account_security.sql',
-    '0015_opengym_accounts.sql', '0016_opengym_activity_presence.sql', '0017_opengym_coach_admin.sql',
-    '0018_opengym_mcp_revisions.sql', '0019_radian_reliability.sql',
-  ];
+  const migrations = readdirSync(resolve(process.cwd(), 'migrations'))
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
   for (const migration of migrations) database.exec(readFileSync(resolve(process.cwd(), 'migrations', migration), 'utf8'));
   database.prepare('INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)').run('account-a', 'A', '2026-10-26T00:00:00.000Z');
   return { database, d1: new SqliteD1(database) };
