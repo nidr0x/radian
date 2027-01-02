@@ -1,3 +1,4 @@
+import { apiMessage } from './lib/api-errors';
 import { json } from './lib/auth';
 import type { SyncContext } from './types';
 
@@ -54,7 +55,7 @@ export const onRequest = async (context: MiddlewareContext): Promise<Response> =
     const sameOrigin = origin === url.origin;
 
     if (mutating && !oauthMutation && !machineRequest && (!sameOrigin || fetchSite === 'cross-site' || (!jsonMutation && !oauthConsentForm))) {
-      response = json({ error: 'cross_site_request', message: 'La solicitud debe proceder de este sitio.' }, 403);
+      response = json({ error: 'cross_site_request', message: apiMessage('cross_site_request', context.request) }, 403);
     } else {
       response = await context.next();
     }
@@ -66,7 +67,7 @@ export const onRequest = async (context: MiddlewareContext): Promise<Response> =
       stack: error instanceof Error && error.stack ? error.stack.slice(0, 1000) : undefined,
       requestId,
     });
-    response = json({ error: 'internal_error', message: 'No se ha podido completar la solicitud.', requestId }, 500);
+    response = json({ error: 'internal_error', message: apiMessage('internal_error', context.request), requestId }, 500);
   }
   const headers = new Headers(response.headers);
   Object.entries(securityHeaders).forEach(([name, value]) => headers.set(name, value));
