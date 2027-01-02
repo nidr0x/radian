@@ -1,4 +1,5 @@
 import type { D1DatabaseLike, D1ResultLike, SyncContext } from '../types';
+import { apiMessage } from './api-errors';
 import { readSmallJson } from './radian-api/request';
 
 export interface AuthUser {
@@ -56,7 +57,7 @@ export const readJson = async (request: Request): Promise<Record<string, unknown
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 export const requireDatabase = (context: SyncContext): D1DatabaseLike | Response => context.env.DB
-  ?? json({ error: 'database_unavailable', message: 'La cuenta en la nube todavía no está configurada.' }, 503);
+  ?? json({ error: 'database_unavailable', message: apiMessage('database_unavailable', context.request) }, 503);
 
 const isLocalRequest = (request: Request): boolean => {
   const hostname = new URL(request.url).hostname;
@@ -81,7 +82,7 @@ export const enforceAuthRateLimit = async (context: SyncContext, route: string, 
   if (limiter) {
     try {
       const result = await limiter.limit({ key });
-      if (!result.success) return json({ error: 'rate_limited', message: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.' }, 429, { 'Retry-After': '60' });
+      if (!result.success) return json({ error: 'rate_limited', message: apiMessage('rate_limited', context.request) }, 429, { 'Retry-After': '60' });
       return undefined;
     } catch {
       // Fall back to D1 so authentication does not become unbounded if the edge limiter is unavailable.
@@ -89,7 +90,7 @@ export const enforceAuthRateLimit = async (context: SyncContext, route: string, 
   }
 
   const database = requireDatabase(context);
-  if (database instanceof Response) return json({ error: 'rate_limit_unavailable', message: 'La protección de autenticación no está disponible.' }, 503);
+  if (database instanceof Response) return json({ error: 'rate_limit_unavailable', message: apiMessage('rate_limit_unavailable', context.request) }, 503);
   const now = new Date();
   const windowStartedAt = new Date(now.getTime() - 60 * 1000).toISOString();
   try {
@@ -101,10 +102,10 @@ export const enforceAuthRateLimit = async (context: SyncContext, route: string, 
          window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END
        RETURNING attempts, window_started_at AS windowStartedAt`,
     ).bind(key, now.toISOString(), windowStartedAt, windowStartedAt).first<{ attempts: number; windowStartedAt: string }>();
-    if (!row) return json({ error: 'rate_limit_unavailable', message: 'La protección de autenticación no está disponible.' }, 503);
-    if (row.attempts > rateLimitMax(route)) return json({ error: 'rate_limited', message: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.' }, 429, { 'Retry-After': '60' });
+    if (!row) return json({ error: 'rate_limit_unavailable', message: apiMessage('rate_limit_unavailable', context.request) }, 503);
+    if (row.attempts > rateLimitMax(route)) return json({ error: 'rate_limited', message: apiMessage('rate_limited', context.request) }, 429, { 'Retry-After': '60' });
   } catch {
-    return json({ error: 'rate_limit_unavailable', message: 'La protección de autenticación no está disponible.' }, 503);
+    return json({ error: 'rate_limit_unavailable', message: apiMessage('rate_limit_unavailable', context.request) }, 503);
   }
   return undefined;
 };
@@ -187,13 +188,13 @@ export const requireAuthConfiguration = (context: SyncContext, requestOrigin = c
     requestUrl = new URL(requestOrigin);
     configuredOrigin = new URL(config.origin);
   } catch {
-    return json({ error: 'auth_configuration_unavailable', message: 'La configuración de autenticación no es válida.' }, 503);
+    return json({ error: 'auth_configuration_unavailable', message: apiMessage('auth_configuration_unavailable', context.request) }, 503);
   }
   const validRpId = config.rpId === requestUrl.hostname || requestUrl.hostname.endsWith(`.${config.rpId}`);
   const validOrigin = configuredOrigin.origin === requestUrl.origin;
   const secureTransport = requestUrl.protocol === 'https:' || isLocalRequest(context.request);
   if (!config.sessionSecret || !validRpId || !validOrigin || !secureTransport) {
-    return json({ error: 'auth_configuration_unavailable', message: 'La autenticación no está configurada para este entorno.' }, 503);
+    return json({ error: 'auth_configuration_unavailable', message: apiMessage('auth_environment_unavailable', context.request) }, 503);
   }
   return undefined;
 };
@@ -255,7 +256,7 @@ export const getAuthenticatedContext = async (context: SyncContext): Promise<Aut
     sessionId: session.sessionId,
     sessionCredentialId: session.credentialId,
     sessionReauthenticatedAt: session.reauthenticatedAt,
-  } : json({ error: 'not_authenticated', message: 'Inicia sesión con tu passkey para continuar.' }, 401);
+  } : json({ error: 'not_authenticated', message: apiMessage('not_authenticated', context.request) }, 401);
 };
 
 export const getAccountRoles = async (database: D1DatabaseLike, userId: string, env: SyncContext['env']): Promise<AccountRoles> => {
@@ -280,7 +281,7 @@ export const getAccountRoles = async (database: D1DatabaseLike, userId: string, 
 export const requireRecentReauthentication = (context: AuthenticatedContext): Response | undefined => {
   const reauthenticatedAt = context.sessionReauthenticatedAt ? Date.parse(context.sessionReauthenticatedAt) : NaN;
   if (!Number.isFinite(reauthenticatedAt) || Date.now() - reauthenticatedAt > REAUTH_TTL_MS) {
-    return json({ error: 'reauthentication_required', message: 'Vuelve a verificar tu passkey para confirmar este cambio.' }, 403);
+    return json({ error: 'reauthentication_required', message: apiMessage('reauthentication_required', context.request) }, 403);
   }
   return undefined;
 };

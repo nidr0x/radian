@@ -1,3 +1,4 @@
+import { apiMessage } from '../lib/api-errors';
 import { enforceAuthRateLimit, getAuthenticatedContext, isRecord, json } from '../lib/auth';
 import { MAX_DOCUMENT_BYTES, readGymState, writeGymState } from '../lib/db/radian/state';
 import { readSmallText } from '../lib/radian-api/request';
@@ -26,14 +27,14 @@ export const onRequestPut = async (context: SyncContext): Promise<Response> => {
 
   const input = await readSmallText(context.request, MAX_REQUEST_BYTES);
   if (!input.ok) return json(input.reason === 'too-large'
-    ? { error: 'payload_too_large', message: 'Los datos de entrenamiento superan el límite permitido.' }
-    : { error: 'invalid_json', message: 'El contenido enviado no es JSON válido.' }, input.reason === 'too-large' ? 413 : 400);
+    ? { error: 'payload_too_large', message: apiMessage('payload_too_large', context.request) }
+    : { error: 'invalid_json', message: apiMessage('invalid_json', context.request) }, input.reason === 'too-large' ? 413 : 400);
 
   let body: unknown;
   try { body = JSON.parse(input.value); }
-  catch { return json({ error: 'invalid_json', message: 'El contenido enviado no es JSON válido.' }, 400); }
+  catch { return json({ error: 'invalid_json', message: apiMessage('invalid_json', context.request) }, 400); }
   if (!isRecord(body) || !isRecord(body.state) || !validBaseRevision(body.baseRev) || !validBaseWriteId(body.baseWid)) {
-    return json({ error: 'invalid_payload', message: 'El documento o su revisión base no son válidos.' }, 400);
+    return json({ error: 'invalid_payload', message: apiMessage('invalid_payload', context.request) }, 400);
   }
 
   const state = body.stamped === false ? { ...body.state, _ts: Date.now() } : body.state;
@@ -44,12 +45,12 @@ export const onRequestPut = async (context: SyncContext): Promise<Response> => {
   });
 
   if (!result.ok && 'conflict' in result) {
-    return json({ error: 'conflict', message: 'Hay una versión más reciente en otro dispositivo.', ...result.conflict }, 409);
+    return json({ error: 'conflict', message: apiMessage('conflict', context.request), ...result.conflict }, 409);
   }
   if (!result.ok) {
     const status = result.error === 'payload_too_large' || result.error === 'field_too_large' ? 413
       : result.error === 'media_cleanup_in_progress' ? 409 : 400;
-    return json({ error: result.error, message: 'No se han podido guardar los datos enviados.' }, status);
+    return json({ error: result.error, message: apiMessage('save_failed', context.request) }, status);
   }
   return json({ rev: result.rev, wid: result.wid });
 };
